@@ -942,6 +942,7 @@ function togglePkgLines(btn) {
  const picked = () => pickBoxes().filter(b => b.checked).map(b => b.value);
  const unpicked = () => pickBoxes().filter(b => !b.checked).map(b => b.value);
  let pickMode = 'exclude';
+ let syncing = false;      // Sync from OMS running: Create package stays disabled, ticks are locked
  window.pkgSelection = () => pickMode === 'exclude'
   ? {mode: 'exclude', exclude: unpicked()} : {mode: 'include', packages: picked()};
  function updatePick() {
@@ -953,6 +954,7 @@ function togglePkgLines(btn) {
    pickAll.indeterminate = n > 0 && n < boxes.length;
   }
   if (!btn) return;
+  if (syncing) { btn.disabled = true; return; }
   const total = Number(btn.dataset.count) || 0;
   if (pickMode === 'exclude') {
    const left = Math.max(0, total - unpicked().length);
@@ -1125,8 +1127,12 @@ function togglePkgLines(btn) {
  async function runSync(quick) {
   if (!syncBtn || syncBtn.disabled) return;
   syncBtn.disabled = true; syncBtn.textContent = 'Syncing…';
-  const btnWasDisabled = btn ? btn.disabled : true;
-  if (btn) btn.disabled = true;  // don't push on stale data while syncing
+  // Don't push on stale data while syncing; the rows are replaced afterwards, so ticks are
+  // locked too (a tick made now would be lost and must not re-enable Create package).
+  syncing = true;
+  if (btn) btn.disabled = true;
+  pickBoxes().forEach(b => b.disabled = true);
+  if (pickAll) pickAll.disabled = true;
   try {
    // Re-check only the packages shown on this page (at most one page of rows).
    const trackings = [...document.querySelectorAll('#pkgRows tr[data-tracking]')].map(r => r.dataset.tracking);
@@ -1134,9 +1140,11 @@ function togglePkgLines(btn) {
    await refreshPackages();
    lastSync.title = `Last sync: ${j.saved} OMS orders (${j.start} → ${j.end})`;
   } catch (e) {
-   if (btn) btn.disabled = btnWasDisabled;
+   pickBoxes().forEach(b => b.disabled = false);
    lastSync.innerHTML = `<span class="pkg-err">${esc(e.message)}</span>`;  // server message already says "OMS sync failed"
   }
+  syncing = false;
+  updatePick();
   syncBtn.disabled = false; syncBtn.textContent = '⟳ Sync from OMS';
  }
  if (syncBtn) {
