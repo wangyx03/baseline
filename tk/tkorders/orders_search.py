@@ -1517,6 +1517,9 @@ def labels_start():
     finally:
         cur.close()
         conn.close()
+    excluded = set(_picked_packages(body.get('exclude')) or [])
+    if excluded:        # whole search minus the rows unticked on the page
+        packages = [p for p in packages if (p['store_id'], p['tracking']) not in excluded]
     if not packages:
         return jsonify(error='No packages with a tracking number in this selection.'), 400
     if len(packages) > labels_job.MAX_PACKAGES:

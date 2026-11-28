@@ -211,7 +211,7 @@
 <input type="hidden" name="to" id="ordersTo" value="{{ params.get('to','') }}">
 <div class="field"><label>Order Time (hour)</label><div class="hour-range"><select name="from_hour" title="From hour (on the start date)"><option value="">00:00</option>{% for h in range(1,24) %}<option value="{{ h }}" {% if params.get('from_hour') == h|string %}selected{% endif %}>{{ '%02d'|format(h) }}:00</option>{% endfor %}</select><span>→</span><select name="to_hour" title="Up to this time (on the end date)">{% for h in range(1,24) %}<option value="{{ h }}" {% if params.get('to_hour') == h|string %}selected{% endif %}>{{ '%02d'|format(h) }}:00</option>{% endfor %}<option value="" {% if params.get('to_hour','') in ('', '24') %}selected{% endif %}>24:00</option></select></div></div>
 <div class="field orders-search-row"><label>Search</label><input type="search" name="q" value="{{ params.get('q','') }}" placeholder="Order ID, Product ID, Product Name, Seller SKU, Tracking"></div>
-</div><div class="actions"><button class="btn" type="submit">Search Orders</button><a class="btn secondary" href="{{ url_for('orders.page') }}">Reset All</a><span class="small">Different filters combine with AND; multiple selections within a filter use OR.</span><button class="btn export-fields-btn" type="button" id="openExportFields" title="Choose export format, columns and row grouping" {% if view == 'oms' %}hidden{% endif %}>⚙ Export Fields <span id="exportFieldCount" class="export-count"></span></button><button class="btn download-csv-btn" type="button" onclick="downloadExport()" id="mainDownload" {% if view == 'oms' %}hidden{% endif %}>Download XLSX</button>{% if view == 'oms' %}<span class="small" id="omsLastSync">{% if oms_last_sync %}OMS synced {{ oms_last_sync }}{% endif %}</span><button class="btn export-fields-btn" type="button" id="syncFromOms" title="Pull OMS outbound orders created in the last 2 days (a full 30-day sync runs daily at 5 AM)">⟳ Sync from OMS</button><label class="small oms-all-toggle" title="Off: only packages not in OMS yet (same as Create package). On: every package of this search."><input type="checkbox" id="omsAllToggle"> Include packages already in OMS</label><div class="dl-menu"><button class="btn export-fields-btn" type="button" id="dlToggle" aria-haspopup="true">⬇ Download ▾</button><div class="dl-panel" id="dlPanel" hidden><a id="omsExcelLink" data-base="{{ url_for('orders.export_oms_xlsx') }}?{{ request.query_string.decode('utf-8') }}" href="{{ url_for('orders.export_oms_xlsx') }}?{{ request.query_string.decode('utf-8') }}"><b>OMS Excel</b><span>Import sheet for OMS (.xlsx)</span></a><button type="button" data-labels="label"><b>Labels</b><span>TikTok shipping labels, one PDF</span></button><button type="button" data-labels="both"><b>Labels + packing slips</b><span>Label and slip per package, one PDF</span></button><div class="dl-hint">Ticked rows only, or the whole search when all are ticked. “Include packages already in OMS” applies to the whole search.</div></div></div><button class="btn create-pkg-btn" type="button" id="createPackages" data-count="{{ pkg_pushable }}" data-ready="{{ 1 if pkg_ready else 0 }}" {% if not pkg_ready %}disabled title="OMS table not available — see the message below"{% endif %}>Create package ({{ pkg_pushable }})</button>{% endif %}</div>
+</div><div class="actions"><button class="btn" type="submit">Search Orders</button><a class="btn secondary" href="{{ url_for('orders.page') }}">Reset All</a><span class="small">Different filters combine with AND; multiple selections within a filter use OR.</span><button class="btn export-fields-btn" type="button" id="openExportFields" title="Choose export format, columns and row grouping" {% if view == 'oms' %}hidden{% endif %}>⚙ Export Fields <span id="exportFieldCount" class="export-count"></span></button><button class="btn download-csv-btn" type="button" onclick="downloadExport()" id="mainDownload" {% if view == 'oms' %}hidden{% endif %}>Download XLSX</button>{% if view == 'oms' %}<span class="small" id="omsLastSync">{% if oms_last_sync %}OMS synced {{ oms_last_sync }}{% endif %}</span><button class="btn export-fields-btn" type="button" id="syncFromOms" title="Pull OMS outbound orders created in the last 2 days (a full 30-day sync runs daily at 5 AM)">⟳ Sync from OMS</button><label class="small oms-all-toggle" title="Off: only packages not in OMS yet (same as Create package). On: every package of this search."><input type="checkbox" id="omsAllToggle"> Include packages already in OMS</label><div class="dl-menu"><button class="btn export-fields-btn" type="button" id="dlToggle" aria-haspopup="true">⬇ Download ▾</button><div class="dl-panel" id="dlPanel" hidden><a id="omsExcelLink" data-base="{{ url_for('orders.export_oms_xlsx') }}?{{ request.query_string.decode('utf-8') }}" href="{{ url_for('orders.export_oms_xlsx') }}?{{ request.query_string.decode('utf-8') }}"><b>OMS Excel</b><span>Import sheet for OMS (.xlsx)</span></a><button type="button" data-labels="label"><b>Labels</b><span>TikTok shipping labels, one PDF</span></button><button type="button" data-labels="both"><b>Labels + packing slips</b><span>Label and slip per package, one PDF</span></button><div class="dl-hint">Same selection as Create package: the whole search minus unticked rows, or only the ticked rows after clearing the header box. “Include packages already in OMS” applies to the whole search.</div></div></div><button class="btn create-pkg-btn" type="button" id="createPackages" data-count="{{ pkg_pushable }}" data-ready="{{ 1 if pkg_ready else 0 }}" {% if not pkg_ready %}disabled title="OMS table not available — see the message below"{% endif %}>Create package ({{ pkg_pushable }})</button>{% endif %}</div>
 </form>
 <!-- Export field picker. Kept outside the filter form so its checkboxes never reach the search URL. -->
 <div class="xf-backdrop" id="exportFieldsModal" hidden>
@@ -932,26 +932,45 @@ function togglePkgLines(btn) {
  let busy = false;   // a push is running: the dialog cannot be closed until it finishes
  function close() { if (busy) return; modal.hidden = true; if (done) location.reload(); }
  window.addEventListener('beforeunload', e => { if (busy) { e.preventDefault(); e.returnValue = ''; } });
- // Every pushable package starts ticked. All ticked = push every pushable package matching
- // the search (all pages); some ticked = only those; none ticked = nothing to push.
+ // Two selection modes (the table shows one page, the search can span several):
+ //  'exclude' (default, every row starts ticked): the whole search (all pages) minus the rows
+ //            unticked on this page — unticking 1 of 62 leaves 61, not just this page's rows.
+ //  'include' (after clearing the header box): only the rows ticked on this page.
+ // Ticking every row again goes back to 'exclude'. Download → Labels uses the same selection.
  const pickAll = document.getElementById('pkgPickAll');
  const pickBoxes = () => [...document.querySelectorAll('#pkgRows .pkg-pick-box')];
  const picked = () => pickBoxes().filter(b => b.checked).map(b => b.value);
+ const unpicked = () => pickBoxes().filter(b => !b.checked).map(b => b.value);
+ let pickMode = 'exclude';
+ window.pkgSelection = () => pickMode === 'exclude'
+  ? {mode: 'exclude', exclude: unpicked()} : {mode: 'include', packages: picked()};
  function updatePick() {
   const boxes = pickBoxes(), n = picked().length;
+  if (boxes.length && n === boxes.length) pickMode = 'exclude';
   if (pickAll) {
    pickAll.disabled = boxes.length === 0;
    pickAll.checked = boxes.length > 0 && n === boxes.length;
    pickAll.indeterminate = n > 0 && n < boxes.length;
   }
   if (!btn) return;
-  const all = boxes.length > 0 && n === boxes.length;
-  btn.textContent = all ? `Create package (${Number(btn.dataset.count) || 0})` : `Create package (${n} selected)`;
-  btn.disabled = btn.dataset.ready === '0' || (!all && n === 0);
+  const total = Number(btn.dataset.count) || 0;
+  if (pickMode === 'exclude') {
+   const left = Math.max(0, total - unpicked().length);
+   btn.textContent = left < total ? `Create package (${left} of ${total})` : `Create package (${total})`;
+   btn.disabled = btn.dataset.ready === '0' || (boxes.length > 0 && left === 0);
+  } else {
+   btn.textContent = `Create package (${n} selected)`;
+   btn.disabled = btn.dataset.ready === '0' || n === 0;
+  }
  }
- if (pickAll) pickAll.addEventListener('change', () => { pickBoxes().forEach(b => b.checked = pickAll.checked); updatePick(); });
+ if (pickAll) pickAll.addEventListener('change', () => {
+  pickBoxes().forEach(b => b.checked = pickAll.checked);
+  pickMode = pickAll.checked ? 'exclude' : 'include';
+  updatePick();
+ });
  document.getElementById('pkgRows').addEventListener('change', e => { if (e.target.classList.contains('pkg-pick-box')) updatePick(); });
  updatePick();
+ let excluding = [];
  let sending = null;
  // Download OMS Excel: unticked (default) = only packages not in OMS yet; ticked = all packages.
  const omsAll = document.getElementById('omsAllToggle'), omsLink = document.getElementById('omsExcelLink');
@@ -990,10 +1009,11 @@ function togglePkgLines(btn) {
  }
  if (btn) btn.addEventListener('click', () => {
   noLabelKeys = null;      // a new push never continues an earlier "no label" question
-  const chosen = picked();
-  const partial = chosen.length < pickBoxes().length;
-  const n = partial ? chosen.length : (Number(btn.dataset.count) || 0);
-  sending = partial ? chosen : null;
+  const sel = window.pkgSelection();
+  const total = Number(btn.dataset.count) || 0;
+  sending = sel.mode === 'include' ? sel.packages : null;
+  excluding = sel.mode === 'exclude' ? sel.exclude : [];
+  const n = sending ? sending.length : Math.max(0, total - excluding.length);
   done = false;
   if (!n) {
    body.innerHTML = 'No packages to push. Every package here is already in OMS.';
@@ -1005,7 +1025,9 @@ function togglePkgLines(btn) {
    confirmBtn.textContent = `Create ${n}`;
   } else {
    body.innerHTML = `<p style="margin:0 0 6px"><strong>Create ${n} package${n > 1 ? 's' : ''} in OMS?</strong></p>
-     <p class="small" style="margin:0">All ticked, so every pushable package in the current search is pushed (all pages): {{ total }} matching orders · {{ unique_tracking }} total packages ({{ package_order_count }} orders).<br>Packages already in OMS are skipped; cancelled ones are pushed again.</p>`;
+     <p class="small" style="margin:0">${excluding.length
+       ? `Every pushable package in the current search (all pages) except the ${excluding.length} unticked on this page.`
+       : 'All ticked, so every pushable package in the current search is pushed (all pages): {{ total }} matching orders · {{ unique_tracking }} total packages ({{ package_order_count }} orders).'}<br>Packages already in OMS are skipped; cancelled ones are pushed again.</p>`;
    confirmBtn.hidden = false; confirmBtn.disabled = false;
    confirmBtn.textContent = `Create ${n}`;
   }
@@ -1039,7 +1061,8 @@ function togglePkgLines(btn) {
   let errorMsg = '';
   try {
    // All ticked: get every pushable package of the search (all pages) first.
-   const keys = retryNoLabel || sending || (await post(CREATE_URL, {query, dry_run: true})).packages;
+   const keys = retryNoLabel || sending ||
+    (await post(CREATE_URL, {query, dry_run: true})).packages.filter(k => !excluding.includes(k));
    for (let i = 0; i < keys.length; i += PUSH_CHUNK) {
     body.innerHTML = `<p style="margin:0">${retryNoLabel ? 'Creating packages without labels' : 'Getting labels and creating packages'}… ${Math.min(i, keys.length)} / ${keys.length}</p>`;
     const chunk = keys.slice(i, i + PUSH_CHUNK);
@@ -1096,6 +1119,7 @@ function togglePkgLines(btn) {
    btn.textContent = freshBtn.textContent;
    btn.disabled = freshBtn.disabled;
   }
+  pickMode = 'exclude';
   updatePick();   // rows were replaced: back to all ticked
  }
  async function runSync(quick) {
@@ -1146,10 +1170,8 @@ function togglePkgLines(btn) {
  panel.querySelectorAll('[data-labels]').forEach(b => b.addEventListener('click', async () => {
   panel.hidden = true;
   const kind = b.dataset.labels, title = kind === 'label' ? 'Labels' : 'Labels + packing slips';
-  const boxes = [...document.querySelectorAll('#pkgRows .pkg-pick-box')];
-  const ticked = boxes.filter(x => x.checked).map(x => x.value);
-  const all = boxes.length === 0 || ticked.length === boxes.length;
-  if (!all && !ticked.length) { alert('Tick at least one package.'); return; }
+  const sel = window.pkgSelection ? window.pkgSelection() : {mode: 'exclude', exclude: []};
+  if (sel.mode === 'include' && !sel.packages.length) { alert('Tick at least one package.'); return; }
   document.getElementById('lblTitle').textContent = title;
   dl.hidden = true; note.textContent = 'Keep this page open until the PDF is ready.';
   body.innerHTML = '<p style="margin:0">Starting…</p>';
@@ -1158,7 +1180,8 @@ function togglePkgLines(btn) {
    const headers = {'Content-Type': 'application/json'};
    if (CSRF) headers['X-CSRFToken'] = CSRF;
    const r = await fetch(START, {method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify({
-    kind, query: location.search.slice(1), packages: all ? null : ticked,
+    kind, query: location.search.slice(1),
+    packages: sel.mode === 'include' ? sel.packages : null, exclude: sel.mode === 'exclude' ? sel.exclude : [],
     oms_all: !!(document.getElementById('omsAllToggle') || {}).checked})});
    let j = null; try { j = await r.json(); } catch (e) { throw new Error('HTTP ' + r.status); }
    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
