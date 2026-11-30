@@ -778,9 +778,9 @@ def _package_contents(cur, keys):
     A bundle whose contents are not synced yet keeps its empty Seller SKU and is
     therefore skipped by the push / export rules.
 
-    ZERO_LOTTERY lines (no Seller SKU) get a book per unit from the giveaway pool
-    (drawn here if missing) and become one line per book. A unit the pool cannot cover
-    keeps an empty Seller SKU, so that package is skipped too.
+    ZERO_LOTTERY lines (no Seller SKU) become one line per unit with the book already
+    drawn on the Giveaway Pool page. Nothing is drawn here: a unit without a book keeps
+    an empty Seller SKU, so that package is skipped by push / export until it is drawn.
     """
     if not keys:
         return {}
@@ -823,20 +823,18 @@ def _is_lottery(li):
 
 
 def _giveaway_books(cur, lines):
-    """Assignments for the lottery lines; draws the missing ones first (own connection)."""
+    """Books already assigned to the lottery lines. Read only: books are drawn only on the
+    Giveaway Pool page (Draw / Re-draw / Set), never by viewing, pushing or exporting."""
     lottery = [li for li in lines if _is_lottery(li)]
     if not lottery:
         return {}
     try:
-        giveaway.ensure_for_orders([(li['store_id'], li['order_id']) for li in lottery])
-    except giveaway.GiveawayError:
-        pass            # another draw is running: show what is assigned so far
+        return giveaway.assignments_for(cur, [(li['store_id'], li['order_id'], li['line_item_id'])
+                                              for li in lottery])
     except mysql.connector.errors.Error as exc:
         if exc.errno != 1146:   # giveaway tables not created: lottery lines stay without SKU
             raise
         return {}
-    return giveaway.assignments_for(cur, [(li['store_id'], li['order_id'], li['line_item_id'])
-                                          for li in lottery])
 
 
 def _push_defaults():
@@ -938,6 +936,10 @@ def create_packages():
                 payload['thirdOrderNo'] = f"{p['tracking']}-R{earlier + 1}"
             ref = {'store': 'TU' if p['store_id'] == 1 else 'VB', 'store_id': p['store_id'],
                    'tracking': p['tracking'], 'orders': order_ids}
+            if any(li.get('giveaway') and not (li.get('seller_sku') or '').strip() for li in lines):
+                results.append(dict(ref, state='skipped',
+                                    message='giveaway book not drawn yet (Giveaway Pool → Lottery draws)'))
+                continue
             if any(not (li.get('seller_sku') or '').strip() for li in lines):
                 # Never send a partial package: a line without SKU would be left out.
                 results.append(dict(ref, state='skipped', message='a line item has no Seller SKU'))
