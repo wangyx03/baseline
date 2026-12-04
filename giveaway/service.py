@@ -5,8 +5,10 @@ Tables (created by hand, see the CREATE statements in giveaway_web.py's docstrin
     giveaway_assignments  one row per lottery book: (store_id, order_id, line_item_id,
                           unit_no) -> isbn; locked = 1 once pushed to OMS / exported
 
-A lottery line is an order line of an order with order_type ZERO_LOTTERY and no
-seller SKU. Each unit of its quantity gets one book (unit_no 1..quantity).
+A lottery line is an order line with no seller SKU of an order whose order_type is
+ZERO_LOTTERY or unspecified (NULL / empty), excluding virtual bundle lines (they have no
+seller SKU either; their books come from tkproducts_bundle_items).
+Each unit of its quantity gets one book (unit_no 1..quantity).
 
 Rules
 - remaining = total_qty - books assigned to orders that are not cancelled
@@ -32,9 +34,17 @@ LOTTERY_TYPE = 'ZERO_LOTTERY'
 CANCELLED = ('CANCELLED', 'CANCELED')
 DRAW_LOCK = 'giveaway_draw'
 
-# Lottery line = ZERO_LOTTERY order + no seller SKU (aliases o = tkorders, i = tkorders_items).
-LOTTERY_LINE_SQL = (f"o.order_type = '{LOTTERY_TYPE}' "
-                    "AND COALESCE(TRIM(i.seller_sku), '') = ''")
+# Lottery line = ZERO_LOTTERY or unspecified order type + no seller SKU + not a bundle
+# (aliases o = tkorders, i = tkorders_items).
+LOTTERY_LINE_SQL = (f"(o.order_type = '{LOTTERY_TYPE}' OR COALESCE(TRIM(o.order_type), '') = '') "
+                    "AND COALESCE(TRIM(i.seller_sku), '') = '' "
+                    "AND NOT EXISTS (SELECT 1 FROM tkproducts_bundle_items bi "
+                    "WHERE bi.store_id = i.store_id AND bi.bundle_sku_id = i.sku_id)")
+
+
+def is_lottery_type(order_type):
+    """Order types whose lines without a seller SKU are lottery lines."""
+    return order_type == LOTTERY_TYPE or not (order_type or '').strip()
 NOT_CANCELLED_SQL = "UPPER(COALESCE(o.status, '')) NOT IN ('CANCELLED', 'CANCELED')"
 
 
@@ -279,7 +289,7 @@ def lottery_lines(cur, where='1=1', args=()):
     return _rows(cur, f"""
         SELECT i.store_id, i.order_id, i.line_item_id, GREATEST(COALESCE(i.quantity, 1), 1) AS quantity,
                i.product_name, NULLIF(TRIM(i.tracking_number), '') AS tracking,
-               o.buyer_user_id, o.status, o.create_time, o.warehouse_id
+               o.buyer_user_id, o.status, o.create_time, o.warehouse_id, o.order_type
         FROM tkorders_items i
         JOIN tkorders o ON o.store_id = i.store_id AND o.order_id = i.order_id
         WHERE {LOTTERY_LINE_SQL} AND {NOT_CANCELLED_SQL} AND ({where})

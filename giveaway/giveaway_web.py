@@ -44,6 +44,7 @@ TIME_ZONES = {          # same choices as the Orders page
 STORES = {'TU': 1, 'VB': 2}
 STORE_NAMES = {v: k for k, v in STORES.items()}
 STATES = ('unassigned', 'unlocked', 'locked')
+ORDER_TYPES = {'ZERO_LOTTERY': 'ZERO_LOTTERY', '__null__': 'Unspecified'}   # filter value -> label
 MAX_ROWS = 2000
 
 
@@ -104,6 +105,10 @@ def _filters(args, omit=()):
     if stores and 'store' not in omit:
         where.append('o.store_id IN (' + ','.join(['%s'] * len(stores)) + ')')
         params += [STORES[v] for v in stores]
+    otypes = [v for v in dict.fromkeys(args.getlist('otype')) if v in ORDER_TYPES]
+    if otypes and 'otype' not in omit and len(otypes) < len(ORDER_TYPES):
+        where.append("o.order_type = 'ZERO_LOTTERY'" if otypes == ['ZERO_LOTTERY']
+                     else "COALESCE(TRIM(o.order_type), '') = ''")
     q = (args.get('q') or '').strip()
     if q:
         where.append('(o.order_id = %s OR TRIM(i.tracking_number) = %s)')
@@ -114,7 +119,7 @@ def _filters(args, omit=()):
         params += statuses
     states = [v for v in dict.fromkeys(args.getlist('state')) if v in STATES]
     values = {'from': d_from.isoformat(), 'to': d_to.isoformat(), 'stores': stores, 'q': q,
-              'states': states, 'statuses': statuses, 'tz': tz_name, 'tz_label': TIME_ZONES[tz_name],
+              'states': states, 'statuses': statuses, 'otypes': otypes, 'tz': tz_name, 'tz_label': TIME_ZONES[tz_name],
               'from_hour': '' if h_from is None else str(h_from), 'to_hour': '' if h_to in (None, 24) else str(h_to)}
     return ' AND '.join(where), params, values
 
@@ -135,6 +140,7 @@ def _units(cur, where, params, states=(), tz=ET):
                 'store': STORE_NAMES.get(l['store_id'], l['store_id']), 'store_id': l['store_id'],
                 'order_id': l['order_id'], 'line_item_id': l['line_item_id'], 'unit_no': unit,
                 'units': int(l['quantity']), 'tracking': l['tracking'] or '', 'status': l['status'],
+                'otype': 'ZERO_LOTTERY' if l.get('order_type') == 'ZERO_LOTTERY' else '__null__',
                 'created': _fmt(l['create_time'], tz), 'product_name': l['product_name'] or '',
                 'isbn': a['isbn'] if a else '', 'title': (a['book_title'] or '') if a else '',
                 'in_pool': bool(a and a['in_pool']), 'state': st,
@@ -155,6 +161,7 @@ def page():
         pool = gs.pool_rows(cur)
         rows = _units(cur, where, params, values['states'], tz) if tab == 'draws' else []
         status_counts, store_counts, state_counts = {}, {}, {s: 0 for s in STATES}
+        otype_counts = {}
         if tab == 'draws':
             # Choice counts (books, like the list) under every other filter but their own.
             s_where, s_params, _ = _filters(request.args, omit={'status'})
@@ -162,6 +169,9 @@ def page():
                 status_counts[r['status'] or '—'] = status_counts.get(r['status'] or '—', 0) + 1
             for st in values['statuses']:
                 status_counts.setdefault(st, 0)
+            ot_where, ot_params, _ = _filters(request.args, omit={'otype'})
+            for r in _units(cur, ot_where, ot_params, values['states'], tz):
+                otype_counts[r['otype']] = otype_counts.get(r['otype'], 0) + 1
             st_where, st_params, _ = _filters(request.args, omit={'store'})
             for r in _units(cur, st_where, st_params, values['states'], tz):
                 store_counts[r['store']] = store_counts.get(r['store'], 0) + 1
@@ -182,6 +192,7 @@ def page():
     return render_template('giveaway.html', tab=tab, pool=pool, snapshot_at=snap,
                            status_options=status_options, state_counts=state_counts,
                            store_options=[(k, store_counts.get(k, 0)) for k in STORES],
+                           otype_options=[(k, label, otype_counts.get(k, 0)) for k, label in ORDER_TYPES.items()],
                            inventory_running=inv.is_running() if tab == 'pool' else False,
                            extra_nav_links=([{'label': 'Orders', 'url': url_for('orders.page')}]
                                             if has_module(MODULE_TIKTOK_ORDERS) else []), rows=rows[:MAX_ROWS], total_rows=len(rows),

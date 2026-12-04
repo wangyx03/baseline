@@ -545,7 +545,7 @@ def page():
             # Giveaway books already drawn for lottery lines (read only here; drawing
             # happens in OMS View / on the Giveaway page).
             lottery_orders = {(o['store_id'], o['order_id']) for o in orders
-                              if o.get('order_type') == giveaway.LOTTERY_TYPE}
+                              if giveaway.is_lottery_type(o.get('order_type'))}
             lottery_items = [it for it in item_rows if (it['store_id'], it['order_id']) in lottery_orders
                              and not (it['seller_sku'] or '').strip()]
             gifts = {}
@@ -778,7 +778,7 @@ def _package_contents(cur, keys):
     A bundle whose contents are not synced yet keeps its empty Seller SKU and is
     therefore skipped by the push / export rules.
 
-    ZERO_LOTTERY lines (no Seller SKU) become one line per unit with the book already
+    Lottery lines (ZERO_LOTTERY or unspecified order type, no Seller SKU, not a bundle) become one line per unit with the book already
     drawn on the Giveaway Pool page. Nothing is drawn here: a unit without a book keeps
     an empty Seller SKU, so that package is skipped by push / export until it is drawn.
     """
@@ -800,17 +800,17 @@ def _package_contents(cur, keys):
     out = {}
     for li in lines:
         parts = components.get((li['store_id'], li['sku_id'])) or []
-        if _is_lottery(li):
+        if parts:       # bundles first: a bundle line has no seller SKU either
+            qty = int(li['quantity'] or 0)
+            expanded = [dict(li, seller_sku=c['component_seller_sku'],
+                             quantity=qty * int(c['sku_count'] or 1), bundle_sku_id=li['sku_id'])
+                        for c in parts]
+        elif _is_lottery(li):
             qty = max(int(li['quantity'] or 1), 1)
             books = {a['unit_no']: a['isbn'] for a in gifts.get(
                 (li['store_id'], li['order_id'], li['line_item_id']), [])}
             expanded = [dict(li, seller_sku=books.get(u, ''), quantity=1, giveaway=True)
                         for u in range(1, qty + 1)]
-        elif parts:
-            qty = int(li['quantity'] or 0)
-            expanded = [dict(li, seller_sku=c['component_seller_sku'],
-                             quantity=qty * int(c['sku_count'] or 1), bundle_sku_id=li['sku_id'])
-                        for c in parts]
         else:
             expanded = [li]
         out.setdefault((li['store_id'], li['tracking_number']), []).extend(expanded)
@@ -818,7 +818,7 @@ def _package_contents(cur, keys):
 
 
 def _is_lottery(li):
-    return (li.get('order_type') == giveaway.LOTTERY_TYPE
+    return (giveaway.is_lottery_type(li.get('order_type'))
             and not (li.get('seller_sku') or '').strip())
 
 

@@ -266,6 +266,14 @@ th.sortable.desc::after{content:" ↓";color:#1769aa}
      </div>
     </div>
    </div>
+   <div class="field-col"><span class="field-label">Order Type (multiple)</span>
+    <div class="multi"><button class="multi-toggle" type="button" data-toggle="otypePanel" data-label="Order Type">Order Type: All ▾</button>
+     <div class="multi-panel" id="otypePanel" data-name="otype" hidden>
+      <label><input type="checkbox" class="select-all"> All</label>
+      {% for v, label, n in otype_options %}<label><input type="checkbox" name="otype" value="{{ v }}"> {{ label }} <span class="facet-count">{{ n }}</span></label>{% endfor %}
+     </div>
+    </div>
+   </div>
    <div class="field-col"><span class="field-label">Shipping Status (multiple)</span>
     <div class="multi"><button class="multi-toggle" type="button" data-toggle="statusPanel" data-label="Shipping Status">Shipping Status: All ▾</button>
      <div class="multi-panel" id="statusPanel" data-name="status" hidden>
