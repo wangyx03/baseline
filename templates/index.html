@@ -670,6 +670,8 @@ Operations Dashboard
         current_user.has_access(MODULE_TIKTOK_PRODUCTS)
         or
         current_user.has_access(MODULE_GIVEAWAY)
+        or
+        current_user.has_access(MODULE_AUCTION_MATCH)
     ) %}
     <div class="section">
       <div class="section-title">TikTok Shop</div>
@@ -679,6 +681,13 @@ Operations Dashboard
           <div class="card-icon">🛒</div>
           <div class="card-title">Orders</div>
           <div class="card-description">Search TU / VB orders with combined filters.</div>
+        </a>
+        {% endif %}
+        {% if current_user.has_access(MODULE_AUCTION_MATCH) %}
+        <a class="card" href="{{ url_for('auction.page') }}">
+          <div class="card-icon">🔨</div>
+          <div class="card-title">Auction Match</div>
+          <div class="card-description">Pair OFFICE live scans with TikTok auction orders.</div>
         </a>
         {% endif %}
         {% if current_user.has_access(MODULE_GIVEAWAY) %}

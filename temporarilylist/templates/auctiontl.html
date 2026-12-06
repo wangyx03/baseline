@@ -1,0 +1,618 @@
+{% extends "base.html" %}
+{% block title %}Auction Match{% endblock %}
+{% block styles %}
+.gw-page{max-width:1600px;margin:25px auto;padding:0 22px}
+.panel{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;margin-bottom:16px}
+.panel h2{margin:0 0 12px;font-size:18px}
+.small{color:#667085;font-size:12px}
+.btn{padding:9px 14px;background:#1769aa;color:#fff;border:0;border-radius:7px;cursor:pointer;text-decoration:none;font:inherit;font-size:14px;white-space:nowrap;display:inline-block}
+.btn.secondary{background:#edf1f5;color:#344054}
+.btn.outline{background:#fff;color:#344054;border:1px solid #d5dbe3}
+.btn.danger{background:#fff;color:#b42318;border:1px solid #f3c1bb}
+.btn.sm{padding:4px 9px;font-size:12px}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.form-row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.form-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#596273}
+select,input[type=text],input[type=number],input[type=search],input[type=file]{padding:8px 9px;border:1px solid #d5dbe3;border-radius:7px;font:inherit;font-size:14px;background:#fff}
+.tabs{display:flex;gap:8px;margin:14px 0 16px}
+.tab{padding:9px 16px;border-radius:8px;background:#edf1f5;color:#344054;text-decoration:none;font-size:15px}
+.tab.active{background:#1769aa;color:#fff}
+.table-scroll{overflow:auto;scrollbar-width:thin}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:8px;border-bottom:1px solid #e9edf2;text-align:left;vertical-align:middle}
+th{white-space:nowrap;background:#f8fafc}
+td.num,th.num{text-align:right}
+.mono{font-family:ui-monospace,monospace;font-size:12px}
+.nowrap{white-space:nowrap}
+.title{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.neg{color:#b42318;font-weight:600}
+.zero{color:#b54708;font-weight:600}
+tr.inactive td{color:#98a2b3}
+.qty-input{width:80px}
+.note-input{width:180px}
+.isbn-input{width:170px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap}
+.badge.unassigned{background:#fef3f2;color:#b42318}
+.badge.unlocked{background:#eff8ff;color:#175cd3}
+.badge.locked{background:#ecfdf3;color:#027a48}
+.badge.warn{background:#fffaeb;color:#b54708}
+.badge.on{background:#ecfdf3;color:#027a48}
+.badge.off{background:#f2f4f7;color:#667085}
+.msg{font-size:13px;white-space:pre-line;margin-top:8px}
+.msg.ok{color:#027a48}.msg.err{color:#b42318}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.stat{background:#f8fafc;border:1px solid #e9edf2;border-radius:10px;padding:10px 14px;min-width:120px}
+.stat b{display:block;font-size:20px}
+.set-input{width:150px}
+th.sortable{cursor:pointer;user-select:none}
+th.sortable:hover{background:#eef2f7}
+th.sortable::after{content:" ↕";color:#c3c8cf;font-weight:400}
+th.sortable.asc::after{content:" ↑";color:#1769aa}
+th.sortable.desc::after{content:" ↓";color:#1769aa}
+.filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
+.filter-grid label,.search-row,.field-col{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#596273}
+.filter-grid select,.multi-toggle{width:100%;box-sizing:border-box}
+.filter-grid .calendar-range-field{width:auto}
+.calendar-range-field > label{font-size:12px;color:#596273;margin-bottom:5px;display:block}
+.hour-range{display:flex;align-items:center;gap:6px}.hour-range select{flex:1;min-width:0}.search-row{margin-top:12px}
+.search-row input{width:100%;box-sizing:border-box}
+.multi{position:relative}
+.multi-toggle{text-align:left;cursor:pointer;padding:8px 9px;border:1px solid #d5dbe3;border-radius:7px;font:inherit;font-size:14px;background:#fff;color:#202735}
+.multi-panel{position:absolute;z-index:20;top:100%;left:0;min-width:100%;width:max-content;max-height:320px;overflow:auto;background:#fff;border:1px solid #cbd5e1;box-shadow:0 8px 24px #0002;border-radius:8px;padding:9px}
+.multi-panel[hidden]{display:none}
+.multi-panel label{display:flex;flex-direction:row;align-items:center;gap:7px;padding:7px 3px;font-size:13px;color:#202735;cursor:pointer;margin:0}
+.multi-panel input[type=checkbox]{width:auto}
+.multi-panel .facet-count{margin-left:auto;flex-shrink:0;color:#667085;font-size:12px;padding-left:14px}
+.pick{width:28px;text-align:center}
+.pick input{width:auto;cursor:pointer;margin:0}
+.add-row{display:flex;gap:18px;align-items:flex-end;flex-wrap:wrap}
+.add-or{color:#98a2b3;font-size:13px;padding-bottom:10px}
+.calendar-range-field{position:relative}
+.calendar-range-field {
+    position: relative;
+    min-width: 310px;
+}
+
+.date-range-button {
+    width: 310px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 12px;
+    border: 1px solid #bbb;
+    border-radius: 6px;
+    background: white;
+    color: #111;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.date-range-button:hover { background: #f7f7f7; }
+
+/* Two-month range picker */
+.calendar-popover {
+    display: none;
+    position: absolute;
+    z-index: 1200;
+    top: calc(100% + 8px);
+    left: 0;
+    width: 640px;
+    max-width: calc(100vw - 40px);
+    border: 1px solid #d9dce1;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+.calendar-popover.show { display: block; }
+.calendar-months { display: grid; grid-template-columns: 1fr 1fr; }
+.calendar-month { padding: 14px 16px 10px; }
+.calendar-month + .calendar-month { border-left: 1px solid #eceef1; }
+.calendar-header {
+    display: grid;
+    grid-template-columns: 28px 28px 1fr 28px 28px;
+    align-items: center;
+    margin-bottom: 8px;
+}
+.calendar-month-title { text-align: center; font-size: 16px; font-weight: 600; color: #1f2937; }
+.calendar-nav {
+    width: 28px; height: 28px; padding: 0;
+    border: 0; border-radius: 6px;
+    background: transparent; color: #8a919c;
+    font-size: 18px; line-height: 1; cursor: pointer;
+}
+.calendar-nav:hover:not(:disabled) { background: #f3f4f6; color: #111; }
+.calendar-nav:disabled { color: #d3d7de; cursor: not-allowed; }
+.calendar-nav.placeholder { visibility: hidden; }
+.calendar-weekdays, .calendar-days { display: grid; grid-template-columns: repeat(7, 1fr); }
+.calendar-weekdays {
+    padding-bottom: 6px; margin-bottom: 4px;
+    border-bottom: 1px solid #f0f1f3;
+    color: #5f6670; font-size: 12px; font-weight: 600; text-align: center;
+}
+.calendar-weekdays span { padding: 5px 0; }
+.calendar-day {
+    position: relative;
+    height: 38px;
+    border: 0; border-radius: 0;
+    background: transparent;
+    color: #111; font-size: 14px; font-weight: 500;
+    padding: 0; cursor: pointer;
+}
+.calendar-day span {
+    position: relative; z-index: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 50%;
+}
+.calendar-day:hover:not(:disabled) span { background: #eef2f7; }
+.calendar-day.outside-month { color: #c3c8cf; cursor: default; }
+.calendar-day.outside-month:hover span { background: transparent; }
+.calendar-day:disabled { color: #d3d7de; cursor: not-allowed; }
+.calendar-day.today span { background: #eaf2ff; color: #1f5fbf; }
+.calendar-day.in-range, .calendar-day.preview-range { background: #eaf2ff; }
+.calendar-day.range-start { background: linear-gradient(to right, transparent 50%, #eaf2ff 50%); }
+.calendar-day.range-end { background: linear-gradient(to left, transparent 50%, #eaf2ff 50%); }
+.calendar-day.range-start.range-end { background: transparent; }
+.calendar-day.range-start span, .calendar-day.range-end span,
+.calendar-day.range-start:hover span, .calendar-day.range-end:hover span { background: #2f6bff; color: white; }
+.calendar-footer {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 8px 14px; border-top: 1px solid #eceef1;
+}
+.calendar-hint { font-size: 12px; color: #8a919c; }
+.calendar-text-button {
+    padding: 5px 7px; border: 0; background: transparent;
+    color: #1f5fbf; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.calendar-text-button:hover { background: #f3f6fb; }
+
+.calendar-popover.align-right { left: auto; right: 0; }
+.calendar-range-field{min-width:0;width:300px}.date-range-button{width:100%;box-sizing:border-box;padding:8px 10px;font-size:14px;border-color:#d5dbe3;border-radius:7px}
+.date-range-button #dateRangeText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+.match-table td{vertical-align:top}
+tr.m-bad td{background:#fef3f2}
+tr.m-no_scan td,tr.m-no_order td{background:#fffaeb}
+tr.m-confirmed td{background:#f6fef9}
+tr.m-elsewhere td{color:#98a2b3;background:#f9fafb}
+tr.first-bad td{box-shadow:inset 0 2px 0 #d92d20}
+tr.first-bad td:first-child{border-left:3px solid #d92d20}
+{% endblock %}
+{% block content %}
+<div class="gw-page">
+<h1>Auction Match</h1>
+<p class="small">OFFICE live scans (SKU Recording) paired with TikTok auction orders <b>by position</b>: orders in order time, scans in recording order (session · round · seq); 1st ↔ 1st, 2nd ↔ 2nd … Times are only a check. Fix the first wrong row by changing the recording (<b>Add scan</b> for a missed scan, <b>Delete scan</b> for an extra one), then <b>Confirm</b>: the order is saved on the scan (tk_order_id) and stays paired from then on.</p>
+
+<section class="panel">
+ <form method="get" id="filters">
+  <input type="hidden" name="f" value="1">
+  <div class="filter-grid">
+   <label>Time Zone<select name="tz" id="tzSelect">{% for zone, short in time_zones.items() %}<option value="{{ zone }}" {% if values.tz == zone %}selected{% endif %}>{{ short }} ({{ zone }})</option>{% endfor %}</select></label>
+   <label>Store<select name="store">{% for st in stores %}<option value="{{ st }}" {% if values.store == st %}selected{% endif %}>{{ st }}</option>{% endfor %}</select></label>
+   <div class="field-col"><span class="field-label">Live Session · OFFICE (multiple)</span>
+    <div class="multi"><button class="multi-toggle" type="button" data-toggle="sessionPanel" data-label="Session">Session: All ▾</button>
+     <div class="multi-panel" id="sessionPanel" data-name="session" hidden>
+      <label><input type="checkbox" class="select-all"> All</label>
+      {% for v, n in session_options %}<label><input type="checkbox" name="session" value="{{ v }}" {% if v in values.sessions %}checked{% endif %}> {{ v }} <span class="facet-count">{{ n }}</span></label>{% else %}<div class="small" style="padding:6px">No OFFICE scans in this range</div>{% endfor %}
+     </div>
+    </div>
+   </div>
+   <div class="field-col"><span class="field-label">Order Type (multiple)</span>
+    <div class="multi"><button class="multi-toggle" type="button" data-toggle="otypePanel" data-label="Order Type">Order Type: All ▾</button>
+     <div class="multi-panel" id="otypePanel" data-name="otype" hidden>
+      <label><input type="checkbox" class="select-all"> All</label>
+      {% for v, label, n in otype_options %}<label><input type="checkbox" name="otype" value="{{ v }}" {% if v in values.otypes %}checked{% endif %}> {{ label }} <span class="facet-count">{{ n }}</span></label>{% endfor %}
+     </div>
+    </div>
+   </div>
+   <div class="field-col"><span class="field-label">Warehouse (multiple)</span>
+    <div class="multi"><button class="multi-toggle" type="button" data-toggle="whPanel" data-label="Warehouse">Warehouse: All ▾</button>
+     <div class="multi-panel" id="whPanel" data-name="wh" hidden>
+      <label><input type="checkbox" class="select-all"> All</label>
+      {% for v, label, n in wh_options %}<label><input type="checkbox" name="wh" value="{{ v }}" {% if v in values.whs %}checked{% endif %}> {{ label }} <span class="facet-count">{{ n }}</span></label>{% endfor %}
+     </div>
+    </div>
+   </div>
+   <div class="field-col"><span class="field-label">Order Status (multiple)</span>
+    <div class="multi"><button class="multi-toggle" type="button" data-toggle="statusPanel" data-label="Order Status">Order Status: All ▾</button>
+     <div class="multi-panel" id="statusPanel" data-name="status" hidden>
+      <label><input type="checkbox" class="select-all"> All</label>
+      {% for v, n in status_options %}<label><input type="checkbox" name="status" value="{{ v }}" {% if v in values.statuses %}checked{% endif %}> {{ v or '—' }} <span class="facet-count">{{ n }}</span></label>{% endfor %}
+     </div>
+    </div>
+   </div>
+   <div class="calendar-range-field">
+ <label>Date Range ({{ values.tz_label }})</label>
+ <button id="dateRangeButton" type="button" class="date-range-button"><span id="dateRangeText">Select dates</span><span>📅</span></button>
+ <div id="calendarPopover" class="calendar-popover">
+  <div class="calendar-months">
+   <div class="calendar-month">
+    <div class="calendar-header">
+     <button id="prevYearBtn" type="button" class="calendar-nav" title="Previous year">«</button>
+     <button id="prevMonthBtn" type="button" class="calendar-nav" title="Previous month">‹</button>
+     <div id="calendarMonthTitleLeft" class="calendar-month-title"></div>
+     <span class="calendar-nav placeholder"></span><span class="calendar-nav placeholder"></span>
+    </div>
+    <div class="calendar-weekdays"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+    <div id="calendarDaysLeft" class="calendar-days"></div>
+   </div>
+   <div class="calendar-month">
+    <div class="calendar-header">
+     <span class="calendar-nav placeholder"></span><span class="calendar-nav placeholder"></span>
+     <div id="calendarMonthTitleRight" class="calendar-month-title"></div>
+     <button id="nextMonthBtn" type="button" class="calendar-nav" title="Next month">›</button>
+     <button id="nextYearBtn" type="button" class="calendar-nav" title="Next year">»</button>
+    </div>
+    <div class="calendar-weekdays"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+    <div id="calendarDaysRight" class="calendar-days"></div>
+   </div>
+  </div>
+  <div class="calendar-footer">
+   <button id="clearDateRangeBtn" type="button" class="calendar-text-button">Clear</button>
+   <span class="calendar-hint" id="calendarHint">Pick a start date</span>
+   <button id="todayDateRangeBtn" type="button" class="calendar-text-button">Today</button>
+  </div>
+ </div>
+</div>
+<input type="hidden" name="from" id="ordersFrom" value="{{ values.from }}">
+<input type="hidden" name="to" id="ordersTo" value="{{ values.to }}">
+   <label>Time (hour)<span class="hour-range"><select name="from_hour" title="From this time (on the start date)">{% for h in range(0,24) %}<option value="{{ h if h else '' }}" {% if values.from_hour == (h|string if h else '') %}selected{% endif %}>{{ '%02d'|format(h) }}:00</option>{% endfor %}</select><span>→</span><select name="to_hour" title="Up to this time (on the end date)">{% for h in range(1,25) %}<option value="{{ h if h < 24 else '' }}" {% if values.to_hour == (h|string if h < 24 else '') %}selected{% endif %}>{{ '%02d'|format(h) }}:00</option>{% endfor %}</select></span></label>
+   <label>Max scan delay (s)<input type="number" name="max_delay" min="1" max="600" value="{{ values.max_delay }}" title="A gap above this (or a scan before its order) is red"></label>
+  </div>
+  <div class="row" style="margin-top:12px">
+   <button class="btn" type="submit">Search</button>
+   <a class="btn secondary" href="{{ url_for('auction.page', tz=values.tz, store=values.store) }}">Reset</a>
+   <span class="small">Scans are taken from the same range plus 2 minutes, so the last orders still get theirs.</span>
+  </div>
+ </form>
+ <div class="row" style="margin-top:14px;justify-content:space-between">
+  <div class="small">
+   <span class="badge on">Confirmed {{ stats.confirmed }}</span>
+   <span class="badge locked">OK {{ stats.ok }}</span>
+   <span class="badge unassigned">Check {{ stats.bad }}</span>
+   <span class="badge warn">No scan {{ stats.no_scan }}</span>
+   <span class="badge warn">No order {{ stats.no_order }}</span>
+   {% if stats.elsewhere %}<span class="badge off">Confirmed to other orders {{ stats.elsewhere }}</span>{% endif %}
+   · {{ stats.orders }} order books · {{ stats.scans }} scans
+  </div>
+  <div class="row">
+   {% if first_bad is not none %}<a class="btn outline" href="#row{{ first_bad }}">Jump to first problem ↓</a>{% endif %}
+   <button class="btn" type="button" id="confirmAllOk" {% if not stats.ok %}disabled{% endif %} title="Confirm every OK row (red rows are left out)">Confirm all ({{ stats.ok }})</button>
+  </div>
+ </div>
+ <div class="table-scroll" style="margin-top:10px">
+ <table class="match-table">
+  <thead><tr><th>#</th><th>Order ID</th><th title="TikTok Seller SKU (auction link number)">TK SS</th><th>Order time</th><th>Buyer</th><th>Scan time</th><th>Gap</th><th>Scanned book</th><th>Session · round · seq</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+   {% set o, s = r.order, r.scan %}
+   <tr id="row{{ loop.index0 }}" class="m-{{ r.status }}{% if loop.index0 == first_bad %} first-bad{% endif %}" data-status="{{ r.status }}"
+       {% if o %}data-order="{{ o.order_id }}"{% endif %} {% if s %}data-rec="{{ s.recording_id }}" data-qty="{{ s.quantity }}" data-week="{{ s.week_id }}" data-live="{{ s.live_id }}" data-round="{{ s.round_no }}" data-seq="{{ s.seq if s.seq is not none else '' }}"{% endif %}
+       {% if r.ctx %}data-ctx-week="{{ r.ctx.week_id }}" data-ctx-live="{{ r.ctx.live_id }}" data-ctx-round="{{ r.ctx.round_no }}"{% endif %}>
+    <td class="small">{{ loop.index }}</td>
+    <td class="mono">{% if o %}{{ o.order_id }}{% if o.quantity > 1 %} <span class="small">({{ o.unit }}/{{ o.quantity }})</span>{% endif %}<div class="small">{{ o.status }}</div>{% else %}—{% endif %}</td>
+    <td class="mono">{{ o.seller_sku if o and o.seller_sku else '—' }}</td>
+    <td>{{ r.order_time or '—' }}</td>
+    <td>{{ o.buyer_nickname if o and o.buyer_nickname else '—' }}</td>
+    <td>{{ r.scan_time or '—' }}</td>
+    <td class="num">{% if r.delta is not none %}{{ '+' if r.delta >= 0 else '' }}{{ r.delta }}s{% else %}—{% endif %}</td>
+    <td>{% if s %}<span class="mono">{{ s.sku }}</span>{% if s.quantity > 1 %} <span class="small">({{ s.unit }}/{{ s.quantity }})</span>{% endif %} <span class="small">{{ s.book_title or '' }}</span>{% if s.remark %} <span class="badge off">{{ s.remark }}</span>{% endif %}{% else %}—{% endif %}</td>
+    <td class="small">{% if s %}{{ s.live_id }} · R{{ s.round_no }} · {{ s.seq if s.seq is not none else '—' }}{% endif %}</td>
+    <td>{% if r.status == 'confirmed' %}<span class="badge on">Confirmed</span>
+        {% elif r.status == 'elsewhere' %}<span class="badge off">Confirmed to {{ s.tk_order_id }}</span>
+        {% elif r.status == 'ok' %}<span class="badge locked">OK</span>
+        {% elif r.status == 'bad' %}<span class="badge unassigned">Check</span>
+        {% elif r.status == 'no_scan' %}<span class="badge warn">No scan</span>
+        {% else %}<span class="badge warn">No order</span>{% endif %}</td>
+    <td class="nowrap">
+     {% if r.kind in ('confirmed', 'elsewhere') %}
+      <button class="btn sm outline" type="button" data-act="unconfirm">Unconfirm</button>
+     {% else %}
+      {% if o %}<button class="btn sm outline" type="button" data-act="add" title="Record a missed scan here: type its ISBN; it goes into SKU Recording {{ 'before this scan' if s else 'at the end of the round' }}">Add scan</button>{% endif %}
+      {% if s %}<button class="btn sm outline" type="button" data-act="delete" title="Delete this scan from SKU Recording (later seq of the round move up)">Delete scan</button>{% endif %}
+     {% endif %}
+    </td>
+   </tr>
+  {% else %}
+   <tr><td colspan="11" class="small">No orders or scans in this range.</td></tr>
+  {% endfor %}
+  </tbody>
+ </table>
+ </div>
+</section>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+const AM = {confirm: {{ url_for('auction.confirm') | tojson }}, unconfirm: {{ url_for('auction.unconfirm') | tojson }},
+ added: {{ url_for('auction.added') | tojson }}, rec: {{ recording_api | tojson }}, store: {{ values.store_id | tojson }}};
+// ---- Multi-selects: checked state comes from the server (first visit has defaults).
+// Nothing ticked = All. All / none ticked submit nothing (= no restriction, because f=1).
+(function () {
+ const panels = [...document.querySelectorAll('#filters .multi-panel[data-name]')];
+ panels.forEach(panel => {
+  const boxes = [...panel.querySelectorAll('input[name]')];
+  const all = panel.querySelector('.select-all');
+  const toggle = document.querySelector(`[data-toggle="${panel.id}"]`);
+  if (!boxes.some(b => b.checked)) boxes.forEach(b => b.checked = true);
+  const sync = () => {
+   const n = boxes.filter(b => b.checked).length;
+   all.checked = boxes.length > 0 && n === boxes.length;
+   all.indeterminate = n > 0 && n < boxes.length;
+   toggle.textContent = toggle.dataset.label + ': ' + ((n === 0 || n === boxes.length) ? 'All' : n + ' selected') + ' ▾';
+  };
+  all.addEventListener('change', () => { boxes.forEach(b => b.checked = all.checked); sync(); });
+  boxes.forEach(b => b.addEventListener('change', sync));
+  toggle.addEventListener('click', () => {
+   const opening = panel.hidden;
+   panels.forEach(p => p.hidden = true);
+   panel.hidden = !opening;
+  });
+  sync();
+ });
+ document.addEventListener('click', e => { if (!e.target.closest('.multi')) panels.forEach(p => p.hidden = true); });
+ document.getElementById('filters').addEventListener('submit', () => {
+  panels.forEach(panel => {
+   const boxes = [...panel.querySelectorAll('input[name]')];
+   const n = boxes.filter(b => b.checked).length;
+   if (n === 0 || n === boxes.length) boxes.forEach(b => b.checked = false);
+  });
+ });
+})();
+// ---- Two-month order date range picker ------------------------------------
+const dateRangeButton = document.getElementById("dateRangeButton");
+const dateRangeText = document.getElementById("dateRangeText");
+const calendarPopover = document.getElementById("calendarPopover");
+const calendarHint = document.getElementById("calendarHint");
+const prevYearBtn = document.getElementById("prevYearBtn");
+const prevMonthBtn = document.getElementById("prevMonthBtn");
+const nextMonthBtn = document.getElementById("nextMonthBtn");
+const nextYearBtn = document.getElementById("nextYearBtn");
+
+let liveStartDateValue = document.getElementById("ordersFrom").value;
+let liveEndDateValue = document.getElementById("ordersTo").value;
+
+function toISODate(date) {
+    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+}
+function fromISODate(value) {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+    const p = value.split("-").map(Number);
+    return new Date(p[0], p[1] - 1, p[2], 12);
+}
+function displayDate(date) {
+    return date.toLocaleDateString("en-US", {month: "short", day: "numeric", year: "numeric"});
+}
+// "Today" follows the Time Zone filter, matching how the server interprets dates.
+function todayISO() {
+    try {
+        return new Intl.DateTimeFormat("en-CA", {timeZone: (document.getElementById('tzSelect') || {}).value || {{ values.tz | tojson }}, year: "numeric", month: "2-digit", day: "2-digit"}).format(new Date());
+    } catch (e) {
+        return toISODate(new Date());
+    }
+}
+function monthIndex(d) { return d.getFullYear() * 12 + d.getMonth(); }
+function monthFromIndex(i) { return new Date(Math.floor(i / 12), i % 12, 1, 12); }
+
+// calendarViewDate = left month. The right month (left + 1) never goes past the current month.
+function clampView(d) {
+    const maxLeft = monthIndex(fromISODate(todayISO())) - 1;
+    return monthFromIndex(Math.min(monthIndex(d), maxLeft));
+}
+let calendarViewDate = clampView(fromISODate(liveStartDateValue) || new Date());
+
+function updateDateRangeText() {
+    document.getElementById("ordersFrom").value = liveStartDateValue;
+    document.getElementById("ordersTo").value = liveEndDateValue;
+    const start = fromISODate(liveStartDateValue);
+    const end = fromISODate(liveEndDateValue);
+    if (start && end) dateRangeText.textContent = displayDate(start) + " → " + displayDate(end);
+    else if (start) dateRangeText.textContent = displayDate(start) + " → Select end";
+    else dateRangeText.textContent = "Select dates";
+    calendarHint.textContent = (start && !end) ? "Pick an end date" : "Pick a start date";
+}
+
+function renderMonth(viewDate, titleEl, daysEl, maxISO) {
+    const year = viewDate.getFullYear();
+    const month = viewDate.getMonth();
+    titleEl.textContent = viewDate.toLocaleDateString("en-US", {month: "long", year: "numeric"});
+    daysEl.innerHTML = "";
+    const first = new Date(year, month, 1, 12);
+    const gridStart = new Date(year, month, 1 - first.getDay(), 12);
+    for (let i = 0; i < 42; i++) {
+        const date = new Date(gridStart);
+        date.setDate(gridStart.getDate() + i);
+        const iso = toISODate(date);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "calendar-day";
+        const span = document.createElement("span");
+        span.textContent = date.getDate();
+        button.appendChild(span);
+        if (date.getMonth() !== month) {
+            // Neighbouring-month days are shown greyed for orientation but are not selectable.
+            button.classList.add("outside-month");
+            button.tabIndex = -1;
+        } else {
+            button.dataset.date = iso;
+            if (iso > maxISO) {
+                button.disabled = true;
+                button.title = "Future dates are not allowed";
+            }
+            if (iso === maxISO) button.classList.add("today");
+            button.addEventListener("click", function (event) {
+                event.preventDefault();
+                event.stopPropagation();
+                pickDate(iso);
+            });
+            button.addEventListener("mouseenter", function () { previewRange(iso); });
+        }
+        daysEl.appendChild(button);
+    }
+}
+
+function paintRange(hoverISO) {
+    const s = liveStartDateValue;
+    let e = liveEndDateValue;
+    let preview = false;
+    if (s && !e && hoverISO) { e = hoverISO; preview = true; }
+    const lo = s && e ? (s < e ? s : e) : s;
+    const hi = s && e ? (s < e ? e : s) : s;
+    document.querySelectorAll("#calendarPopover .calendar-day[data-date]").forEach(function (btn) {
+        const d = btn.dataset.date;
+        btn.classList.remove("in-range", "preview-range", "range-start", "range-end");
+        if (!lo) return;
+        if (d === lo) btn.classList.add("range-start");
+        if (d === hi) btn.classList.add("range-end");
+        if (d > lo && d < hi) btn.classList.add(preview ? "preview-range" : "in-range");
+    });
+}
+function previewRange(iso) { if (liveStartDateValue && !liveEndDateValue) paintRange(iso); }
+
+function pickDate(iso) {
+    if (!liveStartDateValue || liveEndDateValue) {
+        liveStartDateValue = iso;
+        liveEndDateValue = "";
+        updateDateRangeText();
+        paintRange();
+        return;
+    }
+    if (iso < liveStartDateValue) {
+        liveEndDateValue = liveStartDateValue;
+        liveStartDateValue = iso;
+    } else {
+        liveEndDateValue = iso;
+    }
+    updateDateRangeText();
+    paintRange();
+    calendarPopover.classList.remove("show");
+}
+
+function renderCalendar() {
+    const maxISO = todayISO();
+    calendarViewDate = clampView(calendarViewDate);
+    const right = monthFromIndex(monthIndex(calendarViewDate) + 1);
+    renderMonth(calendarViewDate, document.getElementById("calendarMonthTitleLeft"), document.getElementById("calendarDaysLeft"), maxISO);
+    renderMonth(right, document.getElementById("calendarMonthTitleRight"), document.getElementById("calendarDaysRight"), maxISO);
+    const maxLeft = monthIndex(fromISODate(maxISO)) - 1;
+    nextMonthBtn.disabled = monthIndex(calendarViewDate) >= maxLeft;
+    nextYearBtn.disabled = nextMonthBtn.disabled;
+    paintRange();
+}
+
+function shiftView(months) {
+    calendarViewDate = clampView(monthFromIndex(monthIndex(calendarViewDate) + months));
+    renderCalendar();
+}
+
+dateRangeButton.addEventListener("click", function (event) {
+    event.stopPropagation();
+    const opening = !calendarPopover.classList.contains("show");
+    if (opening) calendarViewDate = clampView(fromISODate(liveStartDateValue) || new Date());
+    calendarPopover.classList.toggle("show");
+    renderCalendar();
+    if (opening) {
+        calendarPopover.classList.remove("align-right");
+        if (calendarPopover.getBoundingClientRect().right > window.innerWidth - 8) {
+            calendarPopover.classList.add("align-right");
+        }
+    }
+});
+prevYearBtn.addEventListener("click", function () { shiftView(-12); });
+prevMonthBtn.addEventListener("click", function () { shiftView(-1); });
+nextMonthBtn.addEventListener("click", function () { shiftView(1); });
+nextYearBtn.addEventListener("click", function () { shiftView(12); });
+document.getElementById("calendarDaysLeft").addEventListener("mouseleave", function () { paintRange(); });
+document.getElementById("calendarDaysRight").addEventListener("mouseleave", function () { paintRange(); });
+
+document.getElementById("clearDateRangeBtn").addEventListener("click", function () {
+    liveStartDateValue = "";
+    liveEndDateValue = "";
+    updateDateRangeText();
+    paintRange();
+});
+document.getElementById("todayDateRangeBtn").addEventListener("click", function () {
+    const t = todayISO();
+    liveStartDateValue = t;
+    liveEndDateValue = t;
+    updateDateRangeText();
+    calendarViewDate = clampView(fromISODate(t));
+    renderCalendar();
+    calendarPopover.classList.remove("show");
+});
+document.addEventListener("click", function (event) {
+    if (!event.target.closest(".calendar-range-field")) calendarPopover.classList.remove("show");
+});
+
+updateDateRangeText();
+renderCalendar();
+
+// ---- Confirm / Unconfirm / Add scan / Delete scan. Add and Delete go through the SKU Recording
+// API (same seq handling and log as the Recording page). The page then reloads at the same place.
+async function amCall(url, method, data) {
+ const r = await fetch(url, {method, credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify(data)});
+ let j = null; try { j = await r.json(); } catch (err) { throw new Error('HTTP ' + r.status); }
+ if (!r.ok || j.success === false) throw new Error(j.message || j.error || ('HTTP ' + r.status));
+ return j;
+}
+function amReload() { sessionStorage.setItem('amScroll', String(window.scrollY)); location.reload(); }
+const pairOf = tr => ({recording_id: tr.dataset.rec, order_id: tr.dataset.order});
+async function amConfirm(trs) {
+ const bad = trs.filter(tr => tr.dataset.status !== 'ok').length;
+ if (!trs.length) { alert('Nothing to confirm.'); return; }
+ if (bad && !confirm(`${bad} of these ${trs.length} rows are not OK (gap out of range). Confirm them anyway?`)) return;
+ await amCall(AM.confirm, 'POST', {store_id: AM.store, pairs: trs.map(pairOf)});
+ amReload();
+}
+document.getElementById('confirmAllOk').addEventListener('click', async e => {
+ const trs = [...document.querySelectorAll('.match-table tr[data-status="ok"]')];
+ if (!confirm(`Confirm all ${trs.length} OK rows? Red rows are left out.`)) return;
+ e.target.disabled = true;
+ try { await amConfirm(trs); } catch (err) { alert(err.message); e.target.disabled = false; }
+});
+document.querySelector('.match-table').addEventListener('click', async e => {
+ const b = e.target.closest('[data-act]');
+ if (!b) return;
+ const tr = b.closest('tr'), act = b.dataset.act;
+ b.disabled = true;
+ try {
+  if (act === 'unconfirm') {
+   await amCall(AM.unconfirm, 'POST', {store_id: AM.store, recording_id: tr.dataset.rec});
+   amReload();
+  } else if (act === 'delete') {
+   const qty = Number(tr.dataset.qty || 1);
+   if (!confirm(`Delete this scan from SKU Recording (${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq})?` +
+     (qty > 1 ? `\nThis record has quantity ${qty}: all ${qty} are deleted.` : '') +
+     '\nLater seq of the round move up by one.')) { b.disabled = false; return; }
+   await amCall(AM.rec.delete.replace(/0$/, tr.dataset.rec), 'DELETE',
+    {week_id: tr.dataset.week, live_id: tr.dataset.live, store_id: AM.store});
+   amReload();
+  } else if (act === 'add') {
+   const isbn = (prompt(tr.dataset.rec
+     ? `ISBN of the missed scan (goes before ${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq}):`
+     : 'ISBN of the missed scan (goes at the end of the round):') || '').trim();
+   if (!isbn) { b.disabled = false; return; }
+   const order = tr.dataset.order;
+   let j;
+   if (tr.dataset.rec && tr.dataset.seq) {
+    j = await amCall(AM.rec.insert_before, 'POST', {week_id: tr.dataset.week, live_id: tr.dataset.live, store_id: AM.store,
+     round_no: Number(tr.dataset.round), before_seq: Number(tr.dataset.seq), sku: isbn});
+   } else if (tr.dataset.ctxLive) {
+    j = await amCall(AM.rec.record, 'POST', {week_id: tr.dataset.ctxWeek, live_id: tr.dataset.ctxLive, store_id: AM.store,
+     round_no: Number(tr.dataset.ctxRound), sku: isbn});
+   } else {
+    throw new Error('No scan of this session above this row: add it on the SKU Recording page.');
+   }
+   const rid = j.recording_id || (j.recording && j.recording.recording_id);
+   if (rid) await amCall(AM.added, 'POST', {store_id: AM.store, recording_id: rid, order_id: order});
+   amReload();
+  }
+ } catch (err) { alert(err.message); b.disabled = false; }
+});
+(function () {
+ const y = sessionStorage.getItem('amScroll');
+ if (y !== null) { sessionStorage.removeItem('amScroll'); window.scrollTo(0, Number(y)); }
+})();
+</script>{% endblock %}

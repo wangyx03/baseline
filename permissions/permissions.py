@@ -36,6 +36,8 @@ MODULE_TIKTOK_PRODUCTS = 10
 
 MODULE_GIVEAWAY = 11
 
+MODULE_AUCTION_MATCH = 12
+
 
 # =========================
 # Feature Permission Keys

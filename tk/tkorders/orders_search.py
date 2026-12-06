@@ -18,7 +18,7 @@ from flask_login import login_required
 from werkzeug.datastructures import MultiDict
 import mysql.connector
 import requests
-from permissions.permissions import module_required, has_module, MODULE_TIKTOK_ORDERS, MODULE_GIVEAWAY
+from permissions.permissions import module_required, has_module, MODULE_TIKTOK_ORDERS, MODULE_GIVEAWAY, MODULE_AUCTION_MATCH
 from db import get_db
 from tk.tkorders import oms_packages
 from giveaway import service as giveaway
@@ -134,6 +134,9 @@ _EXPORT_FIELD_DEFS = [
     ('is_pod_customized', 'POD Customized', 'item', 'is_pod_customized', 'bool'),
     ('room_id', 'Live Room ID', 'item', 'room_id', 'text'),
     ('tracking_number', 'Tracking', 'item', 'tracking_number', 'text'),
+    # Books confirmed on the Auction Match page (sku_recording.tk_order_id = this order).
+    ('confirmed_sku', 'Confirmed SKU', 'item', 'sku', 'confirmed'),
+    ('confirmed_title', 'Confirmed Title', 'item', 'title', 'confirmed'),
 ]
 EXPORT_FIELDS = {f[0]: {'key': f[0], 'label': f[1], 'group': f[2], 'col': f[3], 'kind': f[4]}
                  for f in _EXPORT_FIELD_DEFS}
@@ -195,6 +198,12 @@ def _item_col_expr(col, i, b):
 def _export_select_expr(field, rows):
     """SQL expression for one whitelisted export field."""
     col, kind = field['col'], field['kind']
+    if kind == 'confirmed':
+        # Confirmed scans belong to the order (not to one line): every line of it shows them.
+        value = 'r.sku' if col == 'sku' else "COALESCE(bk.book_title, '')"
+        return (f"(SELECT GROUP_CONCAT({value} ORDER BY r.round_no, r.seq, r.recording_id SEPARATOR ' | ') "
+                'FROM sku_recording r LEFT JOIN book_sku bk ON bk.isbn = r.sku '
+                'WHERE r.store_id=o.store_id AND r.tk_order_id=o.order_id)')
     if field['group'] != 'item':
         if kind == 'warehouse':
             return 'COALESCE(w.warehouse, o.warehouse_id)'
@@ -676,7 +685,9 @@ def page():
                            default_export_fields=DEFAULT_EXPORT_FIELDS,
                            locked_export_fields=LOCKED_EXPORT_FIELDS, view=view,
                            extra_nav_links=([{'label': 'Giveaway Pool', 'url': url_for('giveaway.page')}]
-                                            if has_module(MODULE_GIVEAWAY) else []))
+                                            if has_module(MODULE_GIVEAWAY) else [])
+                                           + ([{'label': 'Auction Match', 'url': url_for('auction.page')}]
+                                              if has_module(MODULE_AUCTION_MATCH) else []))
 
 
 def _view_links():
@@ -1227,7 +1238,7 @@ TEXT_EXPORT_KEYS = {'order_id', 'line_item_id', 'product_id', 'sku_id', 'seller_
 def _xlsx_cell(field, value):
     if value is None:
         return None
-    if field['key'] in TEXT_EXPORT_KEYS or field['kind'] in ('text', 'warehouse', 'store'):
+    if field['key'] in TEXT_EXPORT_KEYS or field['kind'] in ('text', 'warehouse', 'store', 'confirmed'):
         # Numeric amounts are converted back to numbers only for known amount fields.
         if field['group'] == 'amount' and isinstance(value, (int, float, Decimal)):
             return float(value)
