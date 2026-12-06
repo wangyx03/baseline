@@ -2,7 +2,10 @@
 """
 DoorDash (DashLink) parcel tracking watcher -> Feishu bot.
 
-Every run (systemd timer, hourly at :05):
+Runs on a Windows PC (Task Scheduler, hourly via tracking/run_tracking.bat):
+DoorDash blocks requests from the VPS (datacenter IP -> HTTP 403 bot page).
+
+Every run:
   1. read the tracking numbers from tracking/tracking_numbers.txt (one DD... per line)
   2. query DoorDash's event-history endpoint for each one that is not finished yet
   3. compare the latest event with tracking/state.json

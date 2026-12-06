@@ -225,7 +225,8 @@ book_selection_core_algorithm.txt
 
 order_detail_raw_TU.json
 order_detail_raw_VB.json
-# DoorDash tracking data (kept on the server, not in git)
+# DoorDash tracking data (local only, not in git)
 tracking/tracking_numbers.txt
 tracking/state.json
 tracking/*.csv
+tracking/*.log
