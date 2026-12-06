@@ -1,0 +1,9 @@
+[Unit]
+Description=DoorDash parcel tracking check -> Feishu bot (one-shot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/baseline
+ExecStart=/opt/baseline/venv/bin/python /opt/baseline/tracking/dstracking.py
