@@ -796,19 +796,10 @@ def upsert_order(
                 li["package_id"] = old_package
 
         # The Order Detail API returns the current complete line-item list.
-        # Replace this order's items atomically inside the same transaction.
-        cur.execute(
-            f"""
-            DELETE FROM {ITEMS_TABLE}
-            WHERE store_id = %s
-              AND order_id = %s
-            """,
-            (
-                store_id,
-                order.get("id"),
-            ),
-        )
-
+        # Update existing lines in place (key: store_id, order_id, line_item_id), insert new
+        # ones and delete only the lines TikTok no longer returns. Never delete-and-reinsert:
+        # giveaway_assignments references these rows with ON DELETE CASCADE, so a delete
+        # (even one re-inserted a moment later) would wipe the order's giveaway books.
         if line_items:
             cur.executemany(
                 f"""
@@ -816,7 +807,6 @@ def upsert_order(
                     store_id,
                     order_id,
                     line_item_id,
-
                     product_id,
                     product_name,
                     sku_id,
@@ -824,30 +814,24 @@ def upsert_order(
                     seller_sku,
                     sku_type,
                     quantity,
-
                     currency,
                     original_price,
                     sale_price,
                     platform_discount,
                     seller_discount,
-
                     sales_tax_amount,
                     sales_tax_rate,
-
                     room_id,
                     display_status,
-
                     is_gift,
                     is_dangerous_good,
                     is_pod_customized,
-
                     tracking_number,
                     package_id
                 ) VALUES (
                     %(store_id)s,
                     %(order_id)s,
                     %(line_item_id)s,
-
                     %(product_id)s,
                     %(product_name)s,
                     %(sku_id)s,
@@ -855,26 +839,43 @@ def upsert_order(
                     %(seller_sku)s,
                     %(sku_type)s,
                     %(quantity)s,
-
                     %(currency)s,
                     %(original_price)s,
                     %(sale_price)s,
                     %(platform_discount)s,
                     %(seller_discount)s,
-
                     %(sales_tax_amount)s,
                     %(sales_tax_rate)s,
-
                     %(room_id)s,
                     %(display_status)s,
-
                     %(is_gift)s,
                     %(is_dangerous_good)s,
                     %(is_pod_customized)s,
-
                     %(tracking_number)s,
                     %(package_id)s
                 )
+                ON DUPLICATE KEY UPDATE
+                    product_id = VALUES(product_id),
+                    product_name = VALUES(product_name),
+                    sku_id = VALUES(sku_id),
+                    sku_name = VALUES(sku_name),
+                    seller_sku = VALUES(seller_sku),
+                    sku_type = VALUES(sku_type),
+                    quantity = VALUES(quantity),
+                    currency = VALUES(currency),
+                    original_price = VALUES(original_price),
+                    sale_price = VALUES(sale_price),
+                    platform_discount = VALUES(platform_discount),
+                    seller_discount = VALUES(seller_discount),
+                    sales_tax_amount = VALUES(sales_tax_amount),
+                    sales_tax_rate = VALUES(sales_tax_rate),
+                    room_id = VALUES(room_id),
+                    display_status = VALUES(display_status),
+                    is_gift = VALUES(is_gift),
+                    is_dangerous_good = VALUES(is_dangerous_good),
+                    is_pod_customized = VALUES(is_pod_customized),
+                    tracking_number = VALUES(tracking_number),
+                    package_id = VALUES(package_id)
                 """,
                 [
                     {
@@ -885,6 +886,19 @@ def upsert_order(
                     for li in line_items
                 ],
             )
+            current_ids = [str(li.get("line_item_id")) for li in line_items if li.get("line_item_id")]
+            if current_ids:
+                cur.execute(
+                    f"""
+                    DELETE FROM {ITEMS_TABLE}
+                    WHERE store_id = %s
+                      AND order_id = %s
+                      AND line_item_id NOT IN ({','.join(['%s'] * len(current_ids))})
+                    """,
+                    (store_id, order.get("id"), *current_ids),
+                )
+        # No line items in the snapshot: keep the stored ones (an empty answer is not
+        # proof that the order lost its items).
     finally:
         cur.close()
 
