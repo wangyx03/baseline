@@ -51,6 +51,7 @@ DETAIL_PATH = '/v1/outboundOrder/detail'
 DETAIL_BATCH = 50
 CANCELLED_STATUS = '4'
 ET = ZoneInfo('America/New_York')
+OMS_TZ = ZoneInfo('Asia/Shanghai')     # OMS returns its times in Beijing time
 
 
 def rows(cur, sql, args=()):
@@ -209,7 +210,9 @@ def main():
                 problems.append((tracking, f'{len(units)} missing unit(s) but {len(books)} leftover book(s) '
                                            f'{dict(left)}; OMS {dict(shipped)}; others {dict(expected)}'))
                 continue
-            when = row['oms_create_time'] or datetime.utcnow()
+            # locked_at = when the OMS order was created, Beijing time -> UTC like our other columns
+            when = (row['oms_create_time'].replace(tzinfo=OMS_TZ).astimezone(timezone.utc).replace(tzinfo=None)
+                    if row['oms_create_time'] else datetime.utcnow())
             for unit, isbn in zip(units, books):
                 plan.append(unit + (isbn, when, tracking))
                 known_isbns.add(isbn)
