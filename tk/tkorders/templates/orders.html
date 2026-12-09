@@ -286,8 +286,6 @@
 .pkg-col .pkg-line { height:20px; line-height:20px; white-space:nowrap; }
 .pkg-col .pkg-line.small { font-size:12px; color:#667085; font-family:inherit; }
 .pkg-col .pkg-extra { display:none; }
-.pkg-col .pkg-conf { font-size:12px; color:#98a2b3; overflow:hidden; text-overflow:ellipsis; max-width:360px; }
-.pkg-col .pkg-conf-title { font-family:inherit; }
 tr.pkg-open .pkg-col .pkg-extra { display:block; }
 .pkg-col .pkg-same { color:#98a2b3; }
 .pkg-toggle { border:0; background:none; padding:0; color:#1769aa; cursor:pointer; font:inherit; font-size:12px; }
@@ -315,8 +313,8 @@ tr.pkg-open .pkg-col .pkg-extra { display:block; }
 <td class="pkg-pick">{% if p.pushable %}<input type="checkbox" class="pkg-pick-box" value="{{ p.store_id }}:{{ p.tracking }}" checked>{% else %}<input type="checkbox" disabled title="Already in OMS">{% endif %}</td>
 <td>{{ 'TU' if p.store_id == 1 else 'VB' }}</td>
 <td class="mono nowrap">{{ p.tracking }}</td>
-<td class="mono nowrap pkg-col">{% for oid, sku, qty in p.lines %}<div class="pkg-line{{ ' pkg-extra' if not loop.first }}{{ ' pkg-same' if not loop.first and oid == p.lines[loop.index0 - 1][0] }}">{{ oid }}</div>{% set first_line = loop.first %}{% for c in p.conf[loop.index0] %}<div class="pkg-line{{ ' pkg-extra' if not first_line }}"></div>{% endfor %}{% endfor %}{% if p.lines|length > 1 %}<div class="pkg-line"><button type="button" class="pkg-toggle" onclick="togglePkgLines(this)" data-more="+{{ p.lines|length - 1 }} more">▶ +{{ p.lines|length - 1 }} more</button></div>{% endif %}</td>
-<td class="mono nowrap pkg-col">{% for oid, sku, qty in p.lines %}<div class="pkg-line{{ ' pkg-extra' if not loop.first }}">{{ sku }} × {{ qty }}</div>{% set first_line = loop.first %}{% for c in p.conf[loop.index0] %}<div class="pkg-line pkg-conf{{ ' pkg-extra' if not first_line }}" title="Confirmed in Auction Match: {{ c.sku }} {{ c.title or '' }}">{{ c.sku }} <span class="pkg-conf-title">{{ c.title or '' }}</span></div>{% endfor %}{% endfor %}{% if p.lines|length > 1 %}<div class="pkg-line small">{{ p.skus|length }} title{{ 's' if p.skus|length != 1 }} · {{ p.total_qty }} book{{ 's' if p.total_qty != 1 }}</div>{% endif %}</td>
+<td class="mono nowrap pkg-col">{% for oid, sku, qty in p.lines %}<div class="pkg-line{{ ' pkg-extra' if not loop.first }}{{ ' pkg-same' if not loop.first and oid == p.lines[loop.index0 - 1][0] }}">{{ oid }}</div>{% endfor %}{% if p.lines|length > 1 %}<div class="pkg-line"><button type="button" class="pkg-toggle" onclick="togglePkgLines(this)" data-more="+{{ p.lines|length - 1 }} more">▶ +{{ p.lines|length - 1 }} more</button></div>{% endif %}</td>
+<td class="mono nowrap pkg-col">{% for oid, sku, qty in p.lines %}<div class="pkg-line{{ ' pkg-extra' if not loop.first }}">{{ sku }} × {{ qty }}</div>{% endfor %}{% if p.lines|length > 1 %}<div class="pkg-line small">{{ p.skus|length }} title{{ 's' if p.skus|length != 1 }} · {{ p.total_qty }} book{{ 's' if p.total_qty != 1 }}</div>{% endif %}</td>
 <td>{{ p.total_qty }}</td>
 <td class="nowrap">{{ p.ship_to or '—' }}</td>
 <td class="nowrap">{{ p.create_time_local or '—' }}</td>

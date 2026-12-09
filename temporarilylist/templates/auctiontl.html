@@ -173,9 +173,6 @@ th.sortable.desc::after{content:" ↓";color:#1769aa}
 .date-range-button #dateRangeText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 
 .match-table td{vertical-align:top}
-/* every column takes only what it needs; Scanned book gets the rest */
-.match-table th.fit{width:1%;white-space:nowrap}
-.match-table .status-col{text-align:right;white-space:nowrap}
 tr.m-bad td{background:#fef3f2}
 tr.m-no_scan td,tr.m-no_order td{background:#fffaeb}
 tr.m-confirmed td{background:#f6fef9}
@@ -282,43 +279,45 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
   </div>
   <div class="row">
    {% if first_bad is not none %}<a class="btn outline" href="#row{{ first_bad }}">Jump to first problem ↓</a>{% endif %}
-   <button class="btn" type="button" id="confirmAllOk" disabled title="Confirm the ticked rows; when only confirmed rows are ticked, unconfirm them">Confirm selected (0)</button>
+   <button class="btn" type="button" id="confirmAllOk" {% if not (stats.ok + stats.bad) %}disabled{% endif %} title="Confirm every ticked row (OK and Check); No scan / No order rows cannot be ticked">Confirm all ({{ stats.ok + stats.bad }})</button>
   </div>
  </div>
  <div class="table-scroll" style="margin-top:10px">
  <table class="match-table">
-  <thead><tr><th class="pick"><input type="checkbox" id="pickAll" title="Tick / untick every row that Confirm all can confirm"></th><th class="fit">#</th><th class="fit">Order ID</th><th class="fit" title="TikTok Seller SKU (auction link number)">TK SS</th><th class="fit">Order time</th><th class="fit">Buyer</th><th class="fit">Scan time</th><th class="fit">Gap</th><th>Scanned book</th><th class="fit">Session · round · seq</th><th class="fit status-col">Status</th>{% if show_actions %}<th class="fit"></th>{% endif %}</tr></thead>
+  <thead><tr><th class="pick"><input type="checkbox" id="pickAll" title="Tick / untick every row that Confirm all can confirm"></th><th>#</th><th>Order ID</th><th title="TikTok Seller SKU (auction link number)">TK SS</th><th>Order time</th><th>Buyer</th><th>Scan time</th><th>Gap</th><th>Scanned book</th><th>Session · round · seq</th><th>Status</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
    {% set o, s = r.order, r.scan %}
    <tr id="row{{ loop.index0 }}" class="m-{{ r.status }}{% if loop.index0 == first_bad %} first-bad{% endif %}" data-status="{{ r.status }}"
        {% if o %}data-order="{{ o.order_id }}"{% endif %} {% if s %}data-rec="{{ s.recording_id }}" data-qty="{{ s.quantity }}" data-week="{{ s.week_id }}" data-live="{{ s.live_id }}" data-round="{{ s.round_no }}" data-seq="{{ s.seq if s.seq is not none else '' }}"{% endif %}
        {% if r.ctx %}data-ctx-week="{{ r.ctx.week_id }}" data-ctx-live="{{ r.ctx.live_id }}" data-ctx-round="{{ r.ctx.round_no }}"{% endif %}>
-    <td class="pick">{% if r.status in ('ok', 'bad') %}<input type="checkbox" class="pick-box">{% elif r.status in ('confirmed', 'elsewhere') %}<input type="checkbox" class="pick-box" data-confirmed="1">{% else %}<input type="checkbox" disabled>{% endif %}</td>
+    <td class="pick">{% if r.status in ('ok', 'bad') %}<input type="checkbox" class="pick-box" checked>{% else %}<input type="checkbox" disabled>{% endif %}</td>
     <td class="small">{{ loop.index }}</td>
     <td class="mono">{% if o %}{{ o.order_id }}{% if o.quantity > 1 %} <span class="small">({{ o.unit }}/{{ o.quantity }})</span>{% endif %}<div class="small">{{ o.status }}</div>{% else %}—{% endif %}</td>
     <td class="mono">{{ o.seller_sku if o and o.seller_sku else '—' }}</td>
-    <td class="nowrap">{{ r.order_time or '—' }}</td>
-    <td class="nowrap">{{ o.buyer_nickname if o and o.buyer_nickname else '—' }}</td>
-    <td class="nowrap">{{ r.scan_time or '—' }}</td>
+    <td>{{ r.order_time or '—' }}</td>
+    <td>{{ o.buyer_nickname if o and o.buyer_nickname else '—' }}</td>
+    <td>{{ r.scan_time or '—' }}</td>
     <td class="num">{% if r.delta is not none %}{{ '+' if r.delta >= 0 else '' }}{{ r.delta }}s{% else %}—{% endif %}</td>
     <td>{% if s %}<span class="mono">{{ s.sku }}</span>{% if s.quantity > 1 %} <span class="small">({{ s.unit }}/{{ s.quantity }})</span>{% endif %} <span class="small">{{ s.book_title or '' }}</span>{% if s.remark %} <span class="badge off">{{ s.remark }}</span>{% endif %}{% else %}—{% endif %}</td>
-    <td class="small nowrap">{% if s %}{{ s.live_id }} · R{{ s.round_no }} · {{ s.seq if s.seq is not none else '—' }}{% endif %}</td>
-    <td class="status-col">{% if r.status == 'confirmed' %}<span class="badge on">Confirmed</span>
+    <td class="small">{% if s %}{{ s.live_id }} · R{{ s.round_no }} · {{ s.seq if s.seq is not none else '—' }}{% endif %}</td>
+    <td>{% if r.status == 'confirmed' %}<span class="badge on">Confirmed</span>
         {% elif r.status == 'elsewhere' %}<span class="badge off">Confirmed to {{ s.tk_order_id }}</span>
         {% elif r.status == 'ok' %}<span class="badge locked">OK</span>
         {% elif r.status == 'bad' %}<span class="badge unassigned">Check</span>
         {% elif r.status == 'no_scan' %}<span class="badge warn">No scan</span>
         {% else %}<span class="badge warn">No order</span>{% endif %}</td>
-    {% if show_actions %}    <td class="nowrap">
-     {% if r.kind not in ('confirmed', 'elsewhere') %}
+    <td class="nowrap">
+     {% if r.kind in ('confirmed', 'elsewhere') %}
+      <button class="btn sm outline" type="button" data-act="unconfirm">Unconfirm</button>
+     {% else %}
       {% if o %}<button class="btn sm outline" type="button" data-act="add" title="Record a missed scan here: type its ISBN; it goes into SKU Recording {{ 'before this scan' if s else 'at the end of the round' }}">Add scan</button>{% endif %}
       {% if s %}<button class="btn sm outline" type="button" data-act="delete" title="Delete this scan from SKU Recording (later seq of the round move up)">Delete scan</button>{% endif %}
      {% endif %}
-    </td>{% endif %}
+    </td>
    </tr>
   {% else %}
-   <tr><td colspan="{{ 12 if show_actions else 11 }}" class="small">No orders or scans in this range.</td></tr>
+   <tr><td colspan="12" class="small">No orders or scans in this range.</td></tr>
   {% endfor %}
   </tbody>
  </table>
@@ -566,52 +565,29 @@ async function amConfirm(trs) {
  await amCall(AM.confirm, 'POST', {store_id: AM.store, pairs: trs.map(pairOf)});
  amReload();
 }
-// ---- Ticks. Paired rows (OK / Check) and confirmed rows can be ticked.
-// Start: every unconfirmed paired row ticked; if there is none (all confirmed), every confirmed row.
-// The button confirms the ticked unconfirmed rows ("Confirm selected"); when only confirmed rows
-// are ticked it unconfirms them ("Unconfirm selected").
-const amPick = (function () {
+// ---- Ticks: every paired (OK / Check) row starts ticked; Confirm all counts the ticked ones.
+(function () {
  const all = document.getElementById('pickAll'), btn = document.getElementById('confirmAllOk');
  const boxes = () => [...document.querySelectorAll('.match-table .pick-box')];
- const open = () => boxes().filter(b => !b.dataset.confirmed);
- const done = () => boxes().filter(b => b.dataset.confirmed);
- (open().length ? open() : done()).forEach(b => b.checked = true);
- function state() {
-  const toConfirm = open().filter(b => b.checked), toUndo = done().filter(b => b.checked);
-  return toConfirm.length ? {mode: 'confirm', boxes: toConfirm} : {mode: 'unconfirm', boxes: toUndo};
- }
  function sync() {
-  const bs = boxes(), n = bs.filter(b => b.checked).length, st = state();
+  const bs = boxes(), n = bs.filter(b => b.checked).length;
   all.disabled = bs.length === 0;
   all.checked = bs.length > 0 && n === bs.length;
   all.indeterminate = n > 0 && n < bs.length;
-  btn.textContent = `${st.mode === 'confirm' ? 'Confirm' : 'Unconfirm'} selected (${st.boxes.length})`;
-  btn.classList.toggle('danger', st.mode === 'unconfirm' && st.boxes.length > 0);
-  btn.disabled = st.boxes.length === 0;
+  btn.textContent = `Confirm all (${n})`;
+  btn.disabled = n === 0;
  }
  all.addEventListener('change', () => { boxes().forEach(b => b.checked = all.checked); sync(); });
  document.querySelector('.match-table').addEventListener('change', e => { if (e.target.classList.contains('pick-box')) sync(); });
  sync();
- return {state};
 })();
 document.getElementById('confirmAllOk').addEventListener('click', async e => {
- const st = amPick.state(), trs = st.boxes.map(b => b.closest('tr'));
- if (!trs.length) return;
- if (st.mode === 'confirm') {
-  const check = trs.filter(tr => tr.dataset.status === 'bad').length;
-  const skipped = document.querySelectorAll('.match-table .pick-box[data-confirmed]:checked').length;
-  if (!confirm(`Confirm ${trs.length} rows` + (check ? ` (${check} of them Check)` : '') + '?' +
-    (skipped ? `\n${skipped} ticked rows are already confirmed and stay as they are.` : ''))) return;
-  e.target.disabled = true;
-  try { await amConfirm(trs); } catch (err) { alert(err.message); e.target.disabled = false; }
- } else {
-  if (!confirm(`Unconfirm ${trs.length} rows? They go back to pairing by position.`)) return;
-  e.target.disabled = true;
-  try {
-   await amCall(AM.unconfirm, 'POST', {store_id: AM.store, recording_ids: trs.map(tr => tr.dataset.rec)});
-   amReload();
-  } catch (err) { alert(err.message); e.target.disabled = false; }
- }
+ // Ticked rows only (every paired row starts ticked). No scan / No order rows cannot be ticked.
+ const trs = [...document.querySelectorAll('.match-table .pick-box:checked')].map(b => b.closest('tr'));
+ const check = trs.filter(tr => tr.dataset.status === 'bad').length;
+ if (!confirm(`Confirm all ${trs.length} rows` + (check ? ` (${check} of them Check)` : '') + '? No scan / No order rows are left out.')) return;
+ e.target.disabled = true;
+ try { await amConfirm(trs); } catch (err) { alert(err.message); e.target.disabled = false; }
 });
 document.querySelector('.match-table').addEventListener('click', async e => {
  const b = e.target.closest('[data-act]');
@@ -619,7 +595,10 @@ document.querySelector('.match-table').addEventListener('click', async e => {
  const tr = b.closest('tr'), act = b.dataset.act;
  b.disabled = true;
  try {
-  if (act === 'delete') {
+  if (act === 'unconfirm') {
+   await amCall(AM.unconfirm, 'POST', {store_id: AM.store, recording_id: tr.dataset.rec});
+   amReload();
+  } else if (act === 'delete') {
    const qty = Number(tr.dataset.qty || 1);
    if (!confirm(`Delete this scan from SKU Recording (${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq})?` +
      (qty > 1 ? `\nThis record has quantity ${qty}: all ${qty} are deleted.` : '') +
