@@ -284,7 +284,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
  </div>
  <div class="table-scroll" style="margin-top:10px">
  <table class="match-table">
-  <thead><tr><th class="pick"><input type="checkbox" id="pickAll" title="Tick / untick every row that Confirm all can confirm"></th><th>#</th><th>Order ID</th><th title="TikTok Seller SKU (auction link number)">TK SS</th><th>Order time</th><th>Buyer</th><th>Scan time</th><th>Gap</th><th>Scanned book</th><th>Session · round · seq</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th class="pick"><input type="checkbox" id="pickAll" title="Tick / untick every row that Confirm all can confirm"></th><th>#</th><th>Order ID</th><th title="TikTok Seller SKU (auction link number)">TK SS</th><th>Order time</th><th>Buyer</th><th>Scan time</th><th>Gap</th><th>Scanned book</th><th>Session · round · seq</th><th>Status</th>{% if show_actions %}<th></th>{% endif %}</tr></thead>
   <tbody>
   {% for r in rows %}
    {% set o, s = r.order, r.scan %}
@@ -295,9 +295,9 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
     <td class="small">{{ loop.index }}</td>
     <td class="mono">{% if o %}{{ o.order_id }}{% if o.quantity > 1 %} <span class="small">({{ o.unit }}/{{ o.quantity }})</span>{% endif %}<div class="small">{{ o.status }}</div>{% else %}—{% endif %}</td>
     <td class="mono">{{ o.seller_sku if o and o.seller_sku else '—' }}</td>
-    <td>{{ r.order_time or '—' }}</td>
+    <td class="nowrap">{{ r.order_time or '—' }}</td>
     <td>{{ o.buyer_nickname if o and o.buyer_nickname else '—' }}</td>
-    <td>{{ r.scan_time or '—' }}</td>
+    <td class="nowrap">{{ r.scan_time or '—' }}</td>
     <td class="num">{% if r.delta is not none %}{{ '+' if r.delta >= 0 else '' }}{{ r.delta }}s{% else %}—{% endif %}</td>
     <td>{% if s %}<span class="mono">{{ s.sku }}</span>{% if s.quantity > 1 %} <span class="small">({{ s.unit }}/{{ s.quantity }})</span>{% endif %} <span class="small">{{ s.book_title or '' }}</span>{% if s.remark %} <span class="badge off">{{ s.remark }}</span>{% endif %}{% else %}—{% endif %}</td>
     <td class="small">{% if s %}{{ s.live_id }} · R{{ s.round_no }} · {{ s.seq if s.seq is not none else '—' }}{% endif %}</td>
@@ -307,15 +307,15 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
         {% elif r.status == 'bad' %}<span class="badge unassigned">Check</span>
         {% elif r.status == 'no_scan' %}<span class="badge warn">No scan</span>
         {% else %}<span class="badge warn">No order</span>{% endif %}</td>
-    <td class="nowrap">
+    {% if show_actions %}    <td class="nowrap">
      {% if r.kind not in ('confirmed', 'elsewhere') %}
       {% if o %}<button class="btn sm outline" type="button" data-act="add" title="Record a missed scan here: type its ISBN; it goes into SKU Recording {{ 'before this scan' if s else 'at the end of the round' }}">Add scan</button>{% endif %}
       {% if s %}<button class="btn sm outline" type="button" data-act="delete" title="Delete this scan from SKU Recording (later seq of the round move up)">Delete scan</button>{% endif %}
      {% endif %}
-    </td>
+    </td>{% endif %}
    </tr>
   {% else %}
-   <tr><td colspan="12" class="small">No orders or scans in this range.</td></tr>
+   <tr><td colspan="{{ 12 if show_actions else 11 }}" class="small">No orders or scans in this range.</td></tr>
   {% endfor %}
   </tbody>
  </table>

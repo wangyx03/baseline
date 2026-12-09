@@ -263,6 +263,8 @@ def page():
             first_bad = n
     return render_template(
         'auctiontl.html', rows=rows, stats=stats, first_bad=first_bad,
+        # the Add / Delete scan column only when some row is not confirmed yet
+        show_actions=any(r['kind'] not in ('confirmed', 'elsewhere') for r in rows),
         values={k: v for k, v in p.items() if k not in ('tzinfo', 'warehouses', 'start', 'end')},
         time_zones=TIME_ZONES, stores=list(STORES),
         otype_options=[(r['value'], 'Unspecified' if r['value'] == '__null__' else r['value'], r['n']) for r in otype_rows]
