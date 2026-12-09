@@ -320,20 +320,24 @@ def confirm():
 
 @bp.post('/unconfirm')
 def unconfirm():
+    """body.recording_id (one row) or body.recording_ids (Unconfirm selected), store_id."""
     body = request.get_json(silent=True) or {}
-    rid, store_id = _int(body.get('recording_id')), _int(body.get('store_id'))
-    if not rid or store_id is None:
+    store_id = _int(body.get('store_id'))
+    ids = body.get('recording_ids') if isinstance(body.get('recording_ids'), list) else [body.get('recording_id')]
+    ids = list(dict.fromkeys(i for i in (_int(v) for v in ids) if i))
+    if not ids or store_id is None:
         return jsonify(error='bad request'), 400
     conn = get_db()
     cur = conn.cursor()
     try:
-        cur.execute('UPDATE sku_recording SET tk_order_id=NULL WHERE recording_id=%s AND store_id=%s',
-                    (rid, store_id))
+        cur.execute(f'UPDATE sku_recording SET tk_order_id=NULL WHERE store_id=%s AND recording_id IN ({_ph(ids)})',
+                    [store_id] + ids)
+        done = cur.rowcount
         conn.commit()
     finally:
         cur.close()
         conn.close()
-    return jsonify(ok=True)
+    return jsonify(ok=True, unconfirmed=done)
 
 
 @bp.post('/added')

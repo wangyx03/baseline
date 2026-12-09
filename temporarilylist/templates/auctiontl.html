@@ -279,7 +279,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
   </div>
   <div class="row">
    {% if first_bad is not none %}<a class="btn outline" href="#row{{ first_bad }}">Jump to first problem ↓</a>{% endif %}
-   <button class="btn" type="button" id="confirmAllOk" {% if not (stats.ok + stats.bad) %}disabled{% endif %} title="Confirm every ticked row (OK and Check); No scan / No order rows cannot be ticked">Confirm all ({{ stats.ok + stats.bad }})</button>
+   <button class="btn" type="button" id="confirmAllOk" disabled title="Confirm the ticked rows; when only confirmed rows are ticked, unconfirm them">Confirm selected (0)</button>
   </div>
  </div>
  <div class="table-scroll" style="margin-top:10px">
@@ -291,7 +291,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
    <tr id="row{{ loop.index0 }}" class="m-{{ r.status }}{% if loop.index0 == first_bad %} first-bad{% endif %}" data-status="{{ r.status }}"
        {% if o %}data-order="{{ o.order_id }}"{% endif %} {% if s %}data-rec="{{ s.recording_id }}" data-qty="{{ s.quantity }}" data-week="{{ s.week_id }}" data-live="{{ s.live_id }}" data-round="{{ s.round_no }}" data-seq="{{ s.seq if s.seq is not none else '' }}"{% endif %}
        {% if r.ctx %}data-ctx-week="{{ r.ctx.week_id }}" data-ctx-live="{{ r.ctx.live_id }}" data-ctx-round="{{ r.ctx.round_no }}"{% endif %}>
-    <td class="pick">{% if r.status in ('ok', 'bad') %}<input type="checkbox" class="pick-box" checked>{% else %}<input type="checkbox" disabled>{% endif %}</td>
+    <td class="pick">{% if r.status in ('ok', 'bad') %}<input type="checkbox" class="pick-box">{% elif r.status in ('confirmed', 'elsewhere') %}<input type="checkbox" class="pick-box" data-confirmed="1">{% else %}<input type="checkbox" disabled>{% endif %}</td>
     <td class="small">{{ loop.index }}</td>
     <td class="mono">{% if o %}{{ o.order_id }}{% if o.quantity > 1 %} <span class="small">({{ o.unit }}/{{ o.quantity }})</span>{% endif %}<div class="small">{{ o.status }}</div>{% else %}—{% endif %}</td>
     <td class="mono">{{ o.seller_sku if o and o.seller_sku else '—' }}</td>
@@ -565,29 +565,52 @@ async function amConfirm(trs) {
  await amCall(AM.confirm, 'POST', {store_id: AM.store, pairs: trs.map(pairOf)});
  amReload();
 }
-// ---- Ticks: every paired (OK / Check) row starts ticked; Confirm all counts the ticked ones.
-(function () {
+// ---- Ticks. Paired rows (OK / Check) and confirmed rows can be ticked.
+// Start: every unconfirmed paired row ticked; if there is none (all confirmed), every confirmed row.
+// The button confirms the ticked unconfirmed rows ("Confirm selected"); when only confirmed rows
+// are ticked it unconfirms them ("Unconfirm selected").
+const amPick = (function () {
  const all = document.getElementById('pickAll'), btn = document.getElementById('confirmAllOk');
  const boxes = () => [...document.querySelectorAll('.match-table .pick-box')];
+ const open = () => boxes().filter(b => !b.dataset.confirmed);
+ const done = () => boxes().filter(b => b.dataset.confirmed);
+ (open().length ? open() : done()).forEach(b => b.checked = true);
+ function state() {
+  const toConfirm = open().filter(b => b.checked), toUndo = done().filter(b => b.checked);
+  return toConfirm.length ? {mode: 'confirm', boxes: toConfirm} : {mode: 'unconfirm', boxes: toUndo};
+ }
  function sync() {
-  const bs = boxes(), n = bs.filter(b => b.checked).length;
+  const bs = boxes(), n = bs.filter(b => b.checked).length, st = state();
   all.disabled = bs.length === 0;
   all.checked = bs.length > 0 && n === bs.length;
   all.indeterminate = n > 0 && n < bs.length;
-  btn.textContent = `Confirm all (${n})`;
-  btn.disabled = n === 0;
+  btn.textContent = `${st.mode === 'confirm' ? 'Confirm' : 'Unconfirm'} selected (${st.boxes.length})`;
+  btn.classList.toggle('danger', st.mode === 'unconfirm' && st.boxes.length > 0);
+  btn.disabled = st.boxes.length === 0;
  }
  all.addEventListener('change', () => { boxes().forEach(b => b.checked = all.checked); sync(); });
  document.querySelector('.match-table').addEventListener('change', e => { if (e.target.classList.contains('pick-box')) sync(); });
  sync();
+ return {state};
 })();
 document.getElementById('confirmAllOk').addEventListener('click', async e => {
- // Ticked rows only (every paired row starts ticked). No scan / No order rows cannot be ticked.
- const trs = [...document.querySelectorAll('.match-table .pick-box:checked')].map(b => b.closest('tr'));
- const check = trs.filter(tr => tr.dataset.status === 'bad').length;
- if (!confirm(`Confirm all ${trs.length} rows` + (check ? ` (${check} of them Check)` : '') + '? No scan / No order rows are left out.')) return;
- e.target.disabled = true;
- try { await amConfirm(trs); } catch (err) { alert(err.message); e.target.disabled = false; }
+ const st = amPick.state(), trs = st.boxes.map(b => b.closest('tr'));
+ if (!trs.length) return;
+ if (st.mode === 'confirm') {
+  const check = trs.filter(tr => tr.dataset.status === 'bad').length;
+  const skipped = document.querySelectorAll('.match-table .pick-box[data-confirmed]:checked').length;
+  if (!confirm(`Confirm ${trs.length} rows` + (check ? ` (${check} of them Check)` : '') + '?' +
+    (skipped ? `\n${skipped} ticked rows are already confirmed and stay as they are.` : ''))) return;
+  e.target.disabled = true;
+  try { await amConfirm(trs); } catch (err) { alert(err.message); e.target.disabled = false; }
+ } else {
+  if (!confirm(`Unconfirm ${trs.length} rows? They go back to pairing by position.`)) return;
+  e.target.disabled = true;
+  try {
+   await amCall(AM.unconfirm, 'POST', {store_id: AM.store, recording_ids: trs.map(tr => tr.dataset.rec)});
+   amReload();
+  } catch (err) { alert(err.message); e.target.disabled = false; }
+ }
 });
 document.querySelector('.match-table').addEventListener('click', async e => {
  const b = e.target.closest('[data-act]');

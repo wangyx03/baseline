@@ -775,6 +775,8 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
     """, args + [per_page, (page_number - 1) * per_page])
     contents = _package_contents(cur, [(r['store_id'], r['tracking']) for r in rows])
     oms = _oms_status(cur, [r['tracking'] for r in rows])
+    confirmed = _confirmed_books(cur, {(li['store_id'], li['order_id'])
+                                       for lines in contents.values() for li in lines})
     for r in rows:
         lines = contents.get((r['store_id'], r['tracking']), [])
         skus, order_ids = {}, []
@@ -787,6 +789,13 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
         r['lines'] = [(li['order_id'],
                        ('🎁 ' if li.get('giveaway') else '') + (li['seller_sku'] or '—'),
                        int(li['quantity'] or 0)) for li in lines]
+        # Auction Match books under the first line of their order (same index as r['lines']).
+        seen = set()
+        r['conf'] = []
+        for li in lines:
+            key = (li['store_id'], str(li['order_id']))
+            r['conf'].append([] if key in seen else confirmed.get(key, []))
+            seen.add(key)
         r.update(skus=list(skus.items()), order_ids=order_ids,
                  total_qty=sum(skus.values()), oms=oms.get(r['tracking'].upper()),
                  ship_to=' '.join(x for x in (first.get('recipient_state'),
@@ -794,6 +803,28 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
         r['create_time_local'] = (r['create_time'].replace(tzinfo=timezone.utc).astimezone(display_tz)
                                   .strftime('%Y-%m-%d %I:%M %p')) if r['create_time'] else None
     return counts['n'], int(counts['pushable']), rows
+
+
+def _confirmed_books(cur, order_keys):
+    """{(store_id, order_id): [{'sku', 'title'}]} confirmed on the Auction Match page
+    (sku_recording.tk_order_id). Empty if that column does not exist yet."""
+    keys = list(order_keys)
+    out = {}
+    for i in range(0, len(keys), 500):
+        chunk = keys[i:i + 500]
+        try:
+            for r in _rows(cur, f"""
+                SELECT r.store_id, r.tk_order_id, r.sku, b.book_title
+                FROM sku_recording r LEFT JOIN book_sku b ON b.isbn = r.sku
+                WHERE (r.store_id, r.tk_order_id) IN ({','.join(['(%s,%s)'] * len(chunk))})
+                ORDER BY r.round_no, r.seq, r.recording_id""", [v for k in chunk for v in (k[0], str(k[1]))]):
+                out.setdefault((r['store_id'], str(r['tk_order_id'])), []).append(
+                    {'sku': r['sku'], 'title': r['book_title']})
+        except mysql.connector.errors.Error as exc:
+            if exc.errno != 1054:        # tk_order_id column not added yet
+                raise
+            return {}
+    return out
 
 
 def _package_contents(cur, keys):
