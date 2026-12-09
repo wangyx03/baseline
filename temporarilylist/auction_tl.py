@@ -75,8 +75,8 @@ def _day(value, default):
 
 
 def _params(args, cur):
-    """Normalized filter values. First visit (no f=1): Order Type AUCTION, every other
-    filter All."""
+    """Normalized filter values. First visit (no f=1): Order Type AUCTION, Warehouse BOMIE Office
+    (the store's warehouse named "... office"), every other filter All."""
     first = args.get('f') != '1'
     tz_name = args.get('tz') if args.get('tz') in TIME_ZONES else 'America/New_York'
     tz = ZoneInfo(tz_name)
@@ -94,7 +94,8 @@ def _params(args, cur):
                        (store_id,))
     if first:
         otypes = ['AUCTION']
-        whs, statuses = [], []             # All
+        whs = [w['warehouse_id'] for w in warehouses if 'office' in (w['warehouse'] or '').lower()]
+        statuses = []                      # All
     else:
         otypes = list(dict.fromkeys(v for v in args.getlist('otype') if v and len(v) <= 64))
         whs = list(dict.fromkeys(v for v in args.getlist('wh') if v and len(v) <= 64))
