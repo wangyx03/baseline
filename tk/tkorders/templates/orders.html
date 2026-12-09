@@ -261,6 +261,7 @@
 /* Same fixed line height in both columns so each SKU sits beside its product. */
 .bundle-line { height:22px; line-height:22px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:420px; }
 .bundle-sub { font-size:12px; color:#596273; padding-left:8px; border-left:2px solid #e9d7fe; }
+.confirmed-sub { font-size:12px; color:#98a2b3; margin-top:2px; }
 .order-details-row td { background:#f8fafc; padding:12px 18px; }
 .order-details-table { width:100%; border-collapse:collapse; font-size:13px; }
 .order-details-table th,.order-details-table td { padding:8px 10px; border-bottom:1px solid #e5e7eb; }
@@ -363,9 +364,11 @@ tr.pkg-open .pkg-col .pkg-extra { display:block; }
   {% if fb %}<span class="bundle-tag">Bundle</span> <button class="bundle-toggle" type="button" aria-expanded="false" aria-controls="bundle-{{ loop.index }}" onclick="toggleBundle(this)" title="Show bundle contents">{{ fb|length }} SKUs ▾</button>
   {% elif o.first_item and o.first_item.gifts %}{% for g in o.first_item.gifts %}<div class="mono" title="Giveaway book">🎁 {{ g }}</div>{% endfor %}
   {% else %}<span class="order-summary" title="{{ o.first_item.seller_sku if o.first_item else '' }}">{{ (o.first_item.seller_sku or '—') if o.first_item else '—' }}</span>{% endif %}
+  {% for c in o.confirmed %}<div class="confirmed-sub mono" title="Confirmed in Auction Match">{{ c.sku }}</div>{% endfor %}
   {% if o.item_count > 1 %}<button class="order-expand" type="button" aria-expanded="false" aria-controls="order-items-{{ loop.index }}" onclick="toggleOrderItems(this)">Show {{ o.item_count }} items ▾</button>{% endif %}
 </td>
 <td><span class="order-summary" title="{{ o.first_item.product_name if o.first_item else '' }}">{{ (o.first_item.product_name or '—') if o.first_item else '—' }}</span>
+  {% for c in o.confirmed %}<div class="confirmed-sub" title="Confirmed in Auction Match">{{ c.title or '—' }}</div>{% endfor %}
   {% if fb %} <button class="bundle-toggle" type="button" aria-expanded="false" aria-controls="bundle-{{ loop.index }}" onclick="toggleBundle(this)" title="Show bundle contents">▾</button>{% endif %}
 </td>
 <td>{{ o.total_qty }}</td>

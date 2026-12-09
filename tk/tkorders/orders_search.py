@@ -565,6 +565,21 @@ def page():
                 except mysql.connector.errors.Error as exc:
                     if exc.errno != 1146:
                         raise
+            # Books confirmed on the Auction Match page (sku_recording.tk_order_id = the order).
+            confirmed = {}
+            try:
+                for r in _rows(cur, f"""
+                    SELECT r.store_id, r.tk_order_id, r.sku, b.book_title
+                    FROM sku_recording r LEFT JOIN book_sku b ON b.isbn = r.sku
+                    WHERE (r.store_id, r.tk_order_id) IN ({placeholders})
+                    ORDER BY r.round_no, r.seq, r.recording_id""", item_args):
+                    confirmed.setdefault((r['store_id'], str(r['tk_order_id'])), []).append(
+                        {'sku': r['sku'], 'title': r['book_title']})
+            except mysql.connector.errors.Error as exc:
+                if exc.errno != 1054:        # tk_order_id column not added yet
+                    raise
+            for o in orders:
+                o['confirmed'] = confirmed.get((o['store_id'], str(o['order_id'])), [])
             for item in item_rows:
                 item['components'] = components.get((item['store_id'], item['sku_id']), [])
                 item['gifts'] = [a['isbn'] for a in gifts.get(
