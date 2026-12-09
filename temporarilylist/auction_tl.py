@@ -39,7 +39,6 @@ TIME_ZONES = {
     'UTC': 'UTC',
 }
 STORES = {'TU': 1, 'VB': 2}
-CANCELLED = ('CANCELLED', 'CANCELED')
 SCAN_GRACE_SEC = 120        # scans up to this long after the end of the range still count
 MAX_UNITS = 3000
 ADDED_REMARK = 'added in Auction Match'
@@ -76,8 +75,8 @@ def _day(value, default):
 
 
 def _params(args, cur):
-    """Normalized filter values. First visit (no f=1): Order Type AUCTION, warehouses whose
-    name contains 'office', every status except cancelled."""
+    """Normalized filter values. First visit (no f=1): Order Type AUCTION, every other
+    filter All."""
     first = args.get('f') != '1'
     tz_name = args.get('tz') if args.get('tz') in TIME_ZONES else 'America/New_York'
     tz = ZoneInfo(tz_name)
@@ -95,8 +94,7 @@ def _params(args, cur):
                        (store_id,))
     if first:
         otypes = ['AUCTION']
-        whs = [w['warehouse_id'] for w in warehouses if 'office' in (w['warehouse'] or '').lower()]
-        statuses = None                    # resolved in page(): all but cancelled
+        whs, statuses = [], []             # All
     else:
         otypes = list(dict.fromkeys(v for v in args.getlist('otype') if v and len(v) <= 64))
         whs = list(dict.fromkeys(v for v in args.getlist('wh') if v and len(v) <= 64))
@@ -227,10 +225,6 @@ def page():
         st_where, st_args = _order_where(p, omit={'status'})
         status_rows = _rows(cur, f"""SELECT o.status AS value, COUNT(*) AS n FROM tkorders o
             WHERE {st_where} GROUP BY o.status ORDER BY n DESC""", st_args)
-        if p['statuses'] is None:
-            p['statuses'] = [r['value'] for r in status_rows if r['value'] and r['value'].upper() not in CANCELLED]
-            if len(p['statuses']) == len(status_rows):
-                p['statuses'] = []
         ot_where, ot_args = _order_where(p, omit={'otype'})
         otype_rows = _rows(cur, f"""SELECT COALESCE(NULLIF(TRIM(o.order_type), ''), '__null__') AS value, COUNT(*) AS n
             FROM tkorders o WHERE {ot_where} GROUP BY 1 ORDER BY n DESC""", ot_args)

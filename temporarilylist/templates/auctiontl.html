@@ -279,7 +279,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
   </div>
   <div class="row">
    {% if first_bad is not none %}<a class="btn outline" href="#row{{ first_bad }}">Jump to first problem ↓</a>{% endif %}
-   <button class="btn" type="button" id="confirmAllOk" {% if not stats.ok %}disabled{% endif %} title="Confirm every OK row (red rows are left out)">Confirm all ({{ stats.ok }})</button>
+   <button class="btn" type="button" id="confirmAllOk" {% if not (stats.ok + stats.bad) %}disabled{% endif %} title="Confirm every paired row (OK and Check); No scan / No order rows are left out">Confirm all ({{ stats.ok + stats.bad }})</button>
   </div>
  </div>
  <div class="table-scroll" style="margin-top:10px">
@@ -560,15 +560,15 @@ async function amCall(url, method, data) {
 function amReload() { sessionStorage.setItem('amScroll', String(window.scrollY)); location.reload(); }
 const pairOf = tr => ({recording_id: tr.dataset.rec, order_id: tr.dataset.order});
 async function amConfirm(trs) {
- const bad = trs.filter(tr => tr.dataset.status !== 'ok').length;
  if (!trs.length) { alert('Nothing to confirm.'); return; }
- if (bad && !confirm(`${bad} of these ${trs.length} rows are not OK (gap out of range). Confirm them anyway?`)) return;
  await amCall(AM.confirm, 'POST', {store_id: AM.store, pairs: trs.map(pairOf)});
  amReload();
 }
 document.getElementById('confirmAllOk').addEventListener('click', async e => {
- const trs = [...document.querySelectorAll('.match-table tr[data-status="ok"]')];
- if (!confirm(`Confirm all ${trs.length} OK rows? Red rows are left out.`)) return;
+ // Every paired row (OK and Check). No scan / No order rows have nothing to pair and are left out.
+ const trs = [...document.querySelectorAll('.match-table tr[data-status="ok"], .match-table tr[data-status="bad"]')];
+ const check = trs.filter(tr => tr.dataset.status === 'bad').length;
+ if (!confirm(`Confirm all ${trs.length} rows` + (check ? ` (${check} of them Check)` : '') + '? No scan / No order rows are left out.')) return;
  e.target.disabled = true;
  try { await amConfirm(trs); } catch (err) { alert(err.message); e.target.disabled = false; }
 });
