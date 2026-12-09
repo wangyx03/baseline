@@ -308,9 +308,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
         {% elif r.status == 'no_scan' %}<span class="badge warn">No scan</span>
         {% else %}<span class="badge warn">No order</span>{% endif %}</td>
     <td class="nowrap">
-     {% if r.kind in ('confirmed', 'elsewhere') %}
-      <button class="btn sm outline" type="button" data-act="unconfirm">Unconfirm</button>
-     {% else %}
+     {% if r.kind not in ('confirmed', 'elsewhere') %}
       {% if o %}<button class="btn sm outline" type="button" data-act="add" title="Record a missed scan here: type its ISBN; it goes into SKU Recording {{ 'before this scan' if s else 'at the end of the round' }}">Add scan</button>{% endif %}
       {% if s %}<button class="btn sm outline" type="button" data-act="delete" title="Delete this scan from SKU Recording (later seq of the round move up)">Delete scan</button>{% endif %}
      {% endif %}
@@ -618,10 +616,7 @@ document.querySelector('.match-table').addEventListener('click', async e => {
  const tr = b.closest('tr'), act = b.dataset.act;
  b.disabled = true;
  try {
-  if (act === 'unconfirm') {
-   await amCall(AM.unconfirm, 'POST', {store_id: AM.store, recording_id: tr.dataset.rec});
-   amReload();
-  } else if (act === 'delete') {
+  if (act === 'delete') {
    const qty = Number(tr.dataset.qty || 1);
    if (!confirm(`Delete this scan from SKU Recording (${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq})?` +
      (qty > 1 ? `\nThis record has quantity ${qty}: all ${qty} are deleted.` : '') +
