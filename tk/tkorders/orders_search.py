@@ -195,15 +195,33 @@ def _item_col_expr(col, i, b):
     return f'{i}.{col}'
 
 
+# Books confirmed on the Auction Match page, summed up once per order. A per-row subquery
+# made MySQL scan all of sku_recording for every exported row (it ignored idx_sr_tk_order).
+CONFIRMED_JOIN = """
+        LEFT JOIN (
+            SELECT r.store_id, r.tk_order_id,
+                   GROUP_CONCAT(r.sku ORDER BY r.round_no, r.seq, r.recording_id SEPARATOR ' | ') AS confirmed_sku,
+                   GROUP_CONCAT(COALESCE(bk.book_title, '') ORDER BY r.round_no, r.seq, r.recording_id
+                                SEPARATOR ' | ') AS confirmed_title
+            FROM sku_recording r LEFT JOIN book_sku bk ON bk.isbn = r.sku
+            WHERE r.tk_order_id IS NOT NULL
+            GROUP BY r.store_id, r.tk_order_id
+        ) cf ON cf.store_id = o.store_id AND cf.tk_order_id = o.order_id
+        """
+
+
+def _confirmed_join(fields):
+    """CONFIRMED_JOIN when a Confirmed SKU / Title column is exported, else nothing."""
+    return CONFIRMED_JOIN if any(f['kind'] == 'confirmed' for f in fields) else ''
+
+
 def _export_select_expr(field, rows):
     """SQL expression for one whitelisted export field."""
     col, kind = field['col'], field['kind']
     if kind == 'confirmed':
         # Confirmed scans belong to the order (not to one line): every line of it shows them.
-        value = 'r.sku' if col == 'sku' else "COALESCE(bk.book_title, '')"
-        return (f"(SELECT GROUP_CONCAT({value} ORDER BY r.round_no, r.seq, r.recording_id SEPARATOR ' | ') "
-                'FROM sku_recording r LEFT JOIN book_sku bk ON bk.isbn = r.sku '
-                'WHERE r.store_id=o.store_id AND r.tk_order_id=o.order_id)')
+        # Values come from CONFIRMED_JOIN (alias cf), added to the query by _confirmed_join().
+        return 'cf.confirmed_sku' if col == 'sku' else 'cf.confirmed_title'
     if field['group'] != 'item':
         if kind == 'warehouse':
             return 'COALESCE(w.warehouse, o.warehouse_id)'
@@ -395,13 +413,13 @@ def _live_titles(cursor, live_ids):
     return {str(r['live_id']): r for r in rows}
 
 
-def _tracking_source(where):
+def _tracking_source(where, extra_join=''):
     # Blank tracking is kept separately for each order/line item, never collapsed.
     # A tracking number is scoped by store, not globally unique.
     return (" FROM tkorders o JOIN tkorders_items i "
             "ON i.store_id=o.store_id AND i.order_id=o.order_id "
             "LEFT JOIN warehouses w ON w.store_id=o.store_id AND w.warehouse_id=o.warehouse_id "
-            + where)
+            + extra_join + where)
 
 
 def _tracking_key():
@@ -1210,7 +1228,7 @@ def _export_response(fmt):
           ON w.store_id=o.store_id AND w.warehouse_id=o.warehouse_id
         """
         order_sql = f" ORDER BY o.create_time {sort_dir}, o.order_id {sort_dir}"
-    sql = 'SELECT ' + select_list + from_sql + where + order_sql
+    sql = 'SELECT ' + select_list + from_sql + _confirmed_join(fields) + where + order_sql
 
     def safe_cell(value):
         if value is None:
@@ -1346,7 +1364,7 @@ def _export_tracking(fmt, params, where, args, sort_dir, keys, rows, display_tz)
     select_list = ', '.join(f"{_export_select_expr(f, 'item')} AS `f_{f['key']}`" for f in fields)
     sql = ('SELECT o.store_id AS _store, o.order_id AS _order, '
            "i.line_item_id AS _line, NULLIF(TRIM(i.tracking_number), '') AS _tracking, "
-           'o.create_time AS _created, ' + select_list + _tracking_source(where) +
+           'o.create_time AS _created, ' + select_list + _tracking_source(where, _confirmed_join(fields)) +
            f' ORDER BY o.create_time {sort_dir}, o.order_id {sort_dir}, i.id ASC')
     conn = get_db()
     cur = conn.cursor(dictionary=True)
