@@ -134,7 +134,7 @@ _EXPORT_FIELD_DEFS = [
     ('is_pod_customized', 'POD Customized', 'item', 'is_pod_customized', 'bool'),
     ('room_id', 'Live Room ID', 'item', 'room_id', 'text'),
     ('tracking_number', 'Tracking', 'item', 'tracking_number', 'text'),
-    # Books confirmed on the Auction Match page (sku_recording.tk_order_id = this order).
+    # Books of the order: confirmed on Auction Match (sku_recording.tk_order_id) + giveaway books.
     ('confirmed_sku', 'Confirmed SKU', 'item', 'sku', 'confirmed'),
     ('confirmed_title', 'Confirmed Title', 'item', 'title', 'confirmed'),
 ]
@@ -195,18 +195,30 @@ def _item_col_expr(col, i, b):
     return f'{i}.{col}'
 
 
-# Books confirmed on the Auction Match page, summed up once per order. A per-row subquery
-# made MySQL scan all of sku_recording for every exported row (it ignored idx_sr_tk_order).
+# Confirmed SKU / Title columns, summed up once per order (alias cf):
+#   - books confirmed on the Auction Match page (sku_recording.tk_order_id), in round / seq order;
+#   - giveaway books of ZERO_LOTTERY orders (giveaway_assignments), by line and unit.
+# A per-row subquery made MySQL scan all of sku_recording for every exported row
+# (it ignored idx_sr_tk_order), so the whole thing is computed once and joined.
 CONFIRMED_JOIN = """
         LEFT JOIN (
-            SELECT r.store_id, r.tk_order_id,
-                   GROUP_CONCAT(r.sku ORDER BY r.round_no, r.seq, r.recording_id SEPARATOR ' | ') AS confirmed_sku,
-                   GROUP_CONCAT(COALESCE(bk.book_title, '') ORDER BY r.round_no, r.seq, r.recording_id
+            SELECT u.store_id, u.order_id,
+                   GROUP_CONCAT(u.isbn ORDER BY u.src, u.k1, u.k2, u.k3 SEPARATOR ' | ') AS confirmed_sku,
+                   GROUP_CONCAT(COALESCE(bk.book_title, '') ORDER BY u.src, u.k1, u.k2, u.k3
                                 SEPARATOR ' | ') AS confirmed_title
-            FROM sku_recording r LEFT JOIN book_sku bk ON bk.isbn = r.sku
-            WHERE r.tk_order_id IS NOT NULL
-            GROUP BY r.store_id, r.tk_order_id
-        ) cf ON cf.store_id = o.store_id AND cf.tk_order_id = o.order_id
+            FROM (
+                SELECT r.store_id, r.tk_order_id AS order_id, r.sku AS isbn, 0 AS src,
+                       COALESCE(r.round_no, 0) AS k1, LPAD(COALESCE(r.seq, 0), 6, '0') AS k2,
+                       r.recording_id AS k3
+                FROM sku_recording r
+                WHERE r.tk_order_id IS NOT NULL
+                UNION ALL
+                SELECT a.store_id, a.order_id, a.isbn, 1, 0, a.line_item_id, a.unit_no
+                FROM giveaway_assignments a
+            ) u
+            LEFT JOIN book_sku bk ON bk.isbn = u.isbn
+            GROUP BY u.store_id, u.order_id
+        ) cf ON cf.store_id = o.store_id AND cf.order_id = o.order_id
         """
 
 
@@ -220,7 +232,7 @@ def _export_select_expr(field, rows):
     col, kind = field['col'], field['kind']
     if kind == 'confirmed':
         # Confirmed scans belong to the order (not to one line): every line of it shows them.
-        # Values come from CONFIRMED_JOIN (alias cf), added to the query by _confirmed_join().
+        # Values come from CONFIRMED_JOIN (alias cf): Auction Match books and giveaway books.
         return 'cf.confirmed_sku' if col == 'sku' else 'cf.confirmed_title'
     if field['group'] != 'item':
         if kind == 'warehouse':
