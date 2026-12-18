@@ -105,12 +105,17 @@ def _params(args, cur):
         max_delay = max(1, min(600, int(args.get('max_delay') or 30)))
     except ValueError:
         max_delay = 30
+    # TK SS range: only order lines whose Seller SKU is a number in [ss_min, ss_max] are listed.
+    # First visit 1-300; both boxes empty = no TK SS filter.
+    ss_min = 1 if first else _int(args.get('ss_min'))
+    ss_max = 300 if first else _int(args.get('ss_max'))
     return {
         'store': store, 'store_id': store_id, 'tz': tz_name, 'tz_label': TIME_ZONES[tz_name], 'tzinfo': tz,
         'from': d_from.isoformat(), 'to': d_to.isoformat(),
         'from_hour': '' if h_from is None else str(h_from), 'to_hour': '' if h_to in (None, 24) else str(h_to),
         'start': utc(start), 'end': utc(end), 'otypes': otypes, 'whs': whs, 'statuses': statuses,
         'sessions': sessions, 'max_delay': max_delay, 'warehouses': warehouses,
+        'ss_min': ss_min, 'ss_max': ss_max,
     }
 
 
@@ -137,6 +142,14 @@ def _order_where(p, omit=()):
 
 def _orders(cur, p):
     where, args = _order_where(p)
+    if p['ss_min'] is not None or p['ss_max'] is not None:
+        where += " AND TRIM(i.seller_sku) REGEXP '^[0-9]+$'"
+        if p['ss_min'] is not None:
+            where += ' AND CAST(TRIM(i.seller_sku) AS UNSIGNED) >= %s'
+            args = args + [p['ss_min']]
+        if p['ss_max'] is not None:
+            where += ' AND CAST(TRIM(i.seller_sku) AS UNSIGNED) <= %s'
+            args = args + [p['ss_max']]
     lines = _rows(cur, f"""
         SELECT o.order_id, o.status, o.create_time, o.buyer_nickname, i.line_item_id, i.seller_sku,
                i.product_name, GREATEST(COALESCE(i.quantity, 1), 1) AS quantity
@@ -187,6 +200,12 @@ def _scans(cur, p, order_ids):
     return [dict(r, unit=u) for r in rows for u in range(1, int(r['quantity']) + 1)]
 
 
+def is_auction_line(o):
+    """Auction books carry the temporary auction link number as Seller SKU. Lines without a
+    numeric Seller SKU (tote bags and other non-book goods) are shown but never take a scan."""
+    return str(o.get('seller_sku') or '').strip().isdigit()
+
+
 def pair(orders, scans):
     """Rows in order sequence. Confirmed scans go with their order; the rest pair by position."""
     confirmed = {}
@@ -202,6 +221,9 @@ def pair(orders, scans):
             s = mine.pop(0)
             used_confirmed.add(id(s))
             rows.append({'kind': 'confirmed', 'order': o, 'scan': s})
+            continue
+        if not is_auction_line(o):
+            rows.append({'kind': 'nonbook', 'order': o, 'scan': None})
             continue
         s = free[k] if k < len(free) else None
         k += 1
@@ -242,7 +264,7 @@ def page():
     tz = p['tzinfo']
     rows = pair(orders, scans)
     first_bad = None
-    stats = {'confirmed': 0, 'ok': 0, 'bad': 0, 'no_scan': 0, 'no_order': 0, 'elsewhere': 0,
+    stats = {'confirmed': 0, 'ok': 0, 'bad': 0, 'no_scan': 0, 'no_order': 0, 'elsewhere': 0, 'nonbook': 0,
              'orders': len(orders), 'scans': len(scans)}
     ctx = None                          # last scan seen: session / round for "Add scan" at the end
     for n, r in enumerate(rows):
@@ -253,7 +275,7 @@ def page():
         r['order_time'] = _fmt(o['create_time'], tz) if o else ''
         r['scan_time'] = _fmt(s['recorded_at'], tz) if s else ''
         r['delta'] = int((s['recorded_at'] - o['create_time']).total_seconds()) if o and s else None
-        if r['kind'] in ('confirmed', 'elsewhere'):
+        if r['kind'] in ('confirmed', 'elsewhere', 'nonbook'):
             r['status'] = r['kind']
         elif o and s:
             r['status'] = 'bad' if (r['delta'] < -2 or r['delta'] > p['max_delay']) else 'ok'

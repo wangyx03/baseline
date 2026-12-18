@@ -177,6 +177,7 @@ tr.m-bad td{background:#fef3f2}
 tr.m-no_scan td,tr.m-no_order td{background:#fffaeb}
 tr.m-confirmed td{background:#f6fef9}
 tr.m-elsewhere td{color:#98a2b3;background:#f9fafb}
+tr.m-nonbook td{color:#98a2b3;background:#f9fafb}
 tr.first-bad td{box-shadow:inset 0 2px 0 #d92d20}
 tr.first-bad td:first-child{border-left:3px solid #d92d20}
 {% endblock %}
@@ -260,6 +261,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
 <input type="hidden" name="to" id="ordersTo" value="{{ values.to }}">
    <label>Time (hour)<span class="hour-range"><select name="from_hour" title="From this time (on the start date)">{% for h in range(0,24) %}<option value="{{ h if h else '' }}" {% if values.from_hour == (h|string if h else '') %}selected{% endif %}>{{ '%02d'|format(h) }}:00</option>{% endfor %}</select><span>→</span><select name="to_hour" title="Up to this time (on the end date)">{% for h in range(1,25) %}<option value="{{ h if h < 24 else '' }}" {% if values.to_hour == (h|string if h < 24 else '') %}selected{% endif %}>{{ '%02d'|format(h) }}:00</option>{% endfor %}</select></span></label>
    <label>Max scan delay (s)<input type="number" name="max_delay" min="1" max="600" value="{{ values.max_delay }}" title="A gap above this (or a scan before its order) is red"></label>
+   <label>TK SS range<span class="hour-range"><input type="number" name="ss_min" min="0" value="{{ values.ss_min if values.ss_min is not none else '' }}" placeholder="min" style="width:80px" title="Only order lines whose Seller SKU is a number from min to max; leave both empty to show every line"><span>→</span><input type="number" name="ss_max" min="0" value="{{ values.ss_max if values.ss_max is not none else '' }}" placeholder="max" style="width:80px"></span></label>
   </div>
   <div class="row" style="margin-top:12px">
    <button class="btn" type="submit">Search</button>
@@ -275,6 +277,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
    <span class="badge warn">No scan {{ stats.no_scan }}</span>
    <span class="badge warn">No order {{ stats.no_order }}</span>
    {% if stats.elsewhere %}<span class="badge off">Confirmed to other orders {{ stats.elsewhere }}</span>{% endif %}
+   {% if stats.nonbook %}<span class="badge off" title="Order lines without a numeric Seller SKU (e.g. tote bags): shown, never paired with a scan">Not auction {{ stats.nonbook }}</span>{% endif %}
    · {{ stats.orders }} order books · {{ stats.scans }} scans
   </div>
   <div class="row">
@@ -306,9 +309,11 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
         {% elif r.status == 'ok' %}<span class="badge locked">OK</span>
         {% elif r.status == 'bad' %}<span class="badge unassigned">Check</span>
         {% elif r.status == 'no_scan' %}<span class="badge warn">No scan</span>
+        {% elif r.status == 'nonbook' %}<span class="badge off" title="No numeric Seller SKU: not an auction book, skipped in pairing">Not auction</span>
         {% else %}<span class="badge warn">No order</span>{% endif %}</td>
     <td class="nowrap">
-     {% if r.kind in ('confirmed', 'elsewhere') %}
+     {% if r.kind == 'nonbook' %}
+     {% elif r.kind in ('confirmed', 'elsewhere') %}
       <button class="btn sm outline" type="button" data-act="unconfirm">Unconfirm</button>
      {% else %}
       {% if o %}<button class="btn sm outline" type="button" data-act="add" title="Record a missed scan here: type its ISBN; it goes into SKU Recording {{ 'before this scan' if s else 'at the end of the round' }}">Add scan</button>{% endif %}
