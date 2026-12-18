@@ -373,6 +373,32 @@ def unconfirm():
     return jsonify(ok=True, unconfirmed=done)
 
 
+@bp.get('/books')
+def books():
+    """Book search for Add / Edit: q of digits matches ISBN prefix, otherwise every word must be
+    in the title or author. Up to 20 rows."""
+    q = (request.args.get('q') or '').strip()[:100]
+    if len(q) < 2:
+        return jsonify(books=[])
+    conn = get_db()
+    cur = conn.cursor(dictionary=True)
+    try:
+        if q.isdigit():
+            rows = _rows(cur, """SELECT isbn, book_title, book_author, book_format FROM book_sku
+                WHERE isbn LIKE %s ORDER BY isbn LIMIT 20""", (q + '%',))
+        else:
+            words = [w for w in q.split() if w][:6]
+            cond = ' AND '.join(["CONCAT_WS(' ', book_title, book_author) LIKE %s"] * len(words))
+            rows = _rows(cur, f"""SELECT isbn, book_title, book_author, book_format FROM book_sku
+                WHERE {cond}
+                ORDER BY (book_title LIKE %s) DESC, CHAR_LENGTH(book_title), book_title LIMIT 20""",
+                [f'%{w}%' for w in words] + [q + '%'])
+    finally:
+        cur.close()
+        conn.close()
+    return jsonify(books=rows)
+
+
 @bp.post('/added')
 def added():
     """After Add scan: put the new scan 1 s after its order (so the gap reads +1s) and mark it.

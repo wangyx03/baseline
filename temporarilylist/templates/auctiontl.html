@@ -180,6 +180,17 @@ tr.m-elsewhere td{color:#98a2b3;background:#f9fafb}
 tr.m-nonbook td{color:#98a2b3;background:#f9fafb}
 tr.first-bad td{box-shadow:inset 0 2px 0 #d92d20}
 tr.first-bad td:first-child{border-left:3px solid #d92d20}
+#bookPick{border:1px solid #d5dbe3;border-radius:10px;padding:16px;width:560px;max-width:92vw}
+#bookPick::backdrop{background:rgba(16,24,40,.35)}
+#bookPick h3{margin:0 0 4px;font-size:16px}
+#bookPick .bp-sub{font-size:12px;color:#667085;margin-bottom:10px}
+#bookPick input{width:100%;box-sizing:border-box;padding:8px 10px;font-size:14px;border:1px solid #d5dbe3;border-radius:7px}
+#bookPick ul{list-style:none;margin:10px 0 0;padding:0;max-height:360px;overflow:auto}
+#bookPick li{padding:7px 9px;border-radius:6px;cursor:pointer;line-height:1.35}
+#bookPick li:hover,#bookPick li.on{background:#eef4ff}
+#bookPick li .mono{font-size:12px;color:#475467}
+#bookPick li .small{color:#667085}
+#bookPick .bp-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 {% endblock %}
 {% block content %}
 <div class="gw-page">
@@ -336,9 +347,16 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
 </section>
 </div>
 {% endblock %}
-{% block scripts %}<script>
+{% block scripts %}<dialog id="bookPick">
+ <h3 id="bpTitle">Pick a book</h3>
+ <div class="bp-sub" id="bpSub"></div>
+ <input id="bpQ" type="text" autocomplete="off" placeholder="Book title / author, or ISBN">
+ <ul id="bpList"></ul>
+ <div class="bp-foot"><button class="btn secondary" type="button" id="bpCancel">Cancel</button></div>
+</dialog>
+<script>
 const AM = {confirm: {{ url_for('auction.confirm') | tojson }}, unconfirm: {{ url_for('auction.unconfirm') | tojson }},
- added: {{ url_for('auction.added') | tojson }}, rec: {{ recording_api | tojson }}, store: {{ values.store_id | tojson }}};
+ added: {{ url_for('auction.added') | tojson }}, books: {{ url_for('auction.books') | tojson }}, rec: {{ recording_api | tojson }}, store: {{ values.store_id | tojson }}};
 // ---- Multi-selects: checked state comes from the server (first visit has defaults).
 // Nothing ticked = All. All / none ticked submit nothing (= no restriction, because f=1).
 (function () {
@@ -562,6 +580,49 @@ renderCalendar();
 
 // ---- Confirm / Unconfirm / Add scan / Delete scan. Add and Delete go through the SKU Recording
 // API (same seq handling and log as the Recording page). The page then reloads at the same place.
+// ---- Book picker for Add / Edit: search book_sku by title / author / ISBN, resolve with the ISBN (or null).
+function amPickBook(title, sub) {
+ const dlg = document.getElementById('bookPick'), q = document.getElementById('bpQ'), list = document.getElementById('bpList');
+ document.getElementById('bpTitle').textContent = title;
+ document.getElementById('bpSub').textContent = sub || '';
+ q.value = ''; list.innerHTML = '';
+ return new Promise(resolve => {
+  let timer = null, seq = 0, items = [], on = -1;
+  const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const done = v => { dlg.removeEventListener('close', onClose); q.oninput = q.onkeydown = list.onclick = null; if (dlg.open) dlg.close(); resolve(v); };
+  const onClose = () => done(null);
+  const mark = i => { on = i; [...list.children].forEach((li, n) => li.classList.toggle('on', n === on)); if (list.children[on]) list.children[on].scrollIntoView({block: 'nearest'}); };
+  const render = () => {
+   const typed = q.value.trim();
+   items = [...items];
+   if (/^\d{3,}$/.test(typed) && !items.some(b => b.isbn === typed)) items.push({isbn: typed, raw: true});
+   list.innerHTML = items.map((b, i) => b.raw
+    ? `<li data-i="${i}"><span class="mono">${esc(b.isbn)}</span> <span class="small">use this ISBN (not in the book list)</span></li>`
+    : `<li data-i="${i}"><div>${esc(b.book_title) || '<span class="small">(no title)</span>'}</div><span class="mono">${esc(b.isbn)}</span> <span class="small">${esc([b.book_author, b.book_format].filter(Boolean).join(' · '))}</span></li>`).join('')
+    || (typed.length >= 2 ? '<li class="small" style="cursor:default">No match</li>' : '');
+   mark(items.length ? 0 : -1);
+  };
+  const search = async () => {
+   const typed = q.value.trim(), my = ++seq;
+   if (typed.length < 2) { items = []; render(); return; }
+   try {
+    const r = await fetch(AM.books + '?q=' + encodeURIComponent(typed), {credentials: 'same-origin'});
+    const j = await r.json();
+    if (my === seq) { items = j.books || []; render(); }
+   } catch (err) { if (my === seq) list.innerHTML = '<li class="small">Search failed</li>'; }
+  };
+  q.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 250); };
+  q.onkeydown = e => {
+   if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) mark(Math.min(on + 1, items.length - 1)); }
+   else if (e.key === 'ArrowUp') { e.preventDefault(); if (items.length) mark(Math.max(on - 1, 0)); }
+   else if (e.key === 'Enter') { e.preventDefault(); if (items[on]) done(items[on].isbn); }
+  };
+  list.onclick = e => { const li = e.target.closest('li[data-i]'); if (li) done(items[Number(li.dataset.i)].isbn); };
+  document.getElementById('bpCancel').onclick = () => done(null);
+  dlg.addEventListener('close', onClose);
+  dlg.showModal(); q.focus();
+ });
+}
 async function amCall(url, method, data) {
  const r = await fetch(url, {method, credentials: 'same-origin', headers: {'Content-Type': 'application/json'},
   body: JSON.stringify(data)});
@@ -641,15 +702,15 @@ document.querySelector('.match-table').addEventListener('click', async e => {
     {week_id: tr.dataset.week, live_id: tr.dataset.live, store_id: AM.store});
    amReload();
   } else if (act === 'edit') {
-   const isbn = (prompt(`New ISBN for ${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq} (now ${tr.dataset.sku}):`, '') || '').trim();
+   const isbn = (await amPickBook('Change the book of this scan', `${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq} · now ${tr.dataset.sku}`) || '').trim();
    if (!isbn || isbn === tr.dataset.sku) { b.disabled = false; return; }
    await amCall(AM.rec.update.replace(/0$/, tr.dataset.rec), 'PUT',
     {week_id: tr.dataset.week, live_id: tr.dataset.live, store_id: AM.store, sku: isbn, remark: tr.dataset.remark || ''});
    amReload();
   } else if (act === 'add') {
-   const isbn = (prompt(tr.dataset.rec
-     ? `ISBN of the missed scan (goes before ${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq}):`
-     : 'ISBN of the missed scan (goes at the end of the round):') || '').trim();
+   const isbn = (await amPickBook('Add a missed scan', tr.dataset.rec
+     ? `Goes before ${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq}`
+     : 'Goes at the end of the round') || '').trim();
    if (!isbn) { b.disabled = false; return; }
    const order = tr.dataset.order;
    let j;
