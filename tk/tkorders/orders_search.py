@@ -291,13 +291,19 @@ def _day_bound(value, tz_name, end=False, hour=None):
 
 
 # OMS condition of one line item's package, matching the OMS View badges:
-# no_tracking (no tracking number yet), not_in_oms, in_oms, exception, cancelled.
+# no_tracking (no tracking number yet), not_in_oms, in_oms, partial, exception, cancelled.
+# partial = the OMS parcel holds fewer books of one of this order's SKUs than the package
+# needs (oms_outbound_orders.partial_order_ids, see _refresh_partials), not dismissed by hand.
 # Uses the latest OMS outbound order for the tracking number (same as _oms_status).
 OMS_STATES = (('no_tracking', 'No tracking yet'), ('not_in_oms', 'Not in OMS'),
-              ('in_oms', 'In OMS'), ('exception', 'OMS exception'), ('cancelled', 'OMS cancelled'))
+              ('in_oms', 'In OMS'), ('partial', 'Partial in OMS'), ('exception', 'OMS exception'),
+              ('cancelled', 'OMS cancelled'))
 OMS_STATE_SQL = """CASE WHEN TRIM(COALESCE(oi.tracking_number, '')) = '' THEN 'no_tracking'
   ELSE COALESCE((SELECT CASE WHEN m.is_exception = 1 THEN 'exception'
-                             WHEN m.status = '4' THEN 'cancelled' ELSE 'in_oms' END
+                             WHEN m.status = '4' THEN 'cancelled'
+                             WHEN JSON_CONTAINS(COALESCE(m.partial_order_ids, JSON_ARRAY()), JSON_QUOTE(CAST(oi.order_id AS CHAR)))
+                              AND NOT JSON_CONTAINS(COALESCE(m.partial_dismissed, JSON_ARRAY()), JSON_QUOTE(CAST(oi.order_id AS CHAR)))
+                             THEN 'partial' ELSE 'in_oms' END
                  FROM oms_outbound_orders m
                  WHERE m.tracking_number = UPPER(TRIM(oi.tracking_number))
                  ORDER BY COALESCE(m.oms_update_time, m.oms_create_time, m.synced_at) DESC, m.id DESC
@@ -454,6 +460,7 @@ def page():
     conn = get_db()
     cur = conn.cursor(dictionary=True)
     try:
+        _refresh_partials_for_search(conn, cur, params)
         total = _rows(cur, 'SELECT COUNT(*) AS n FROM tkorders o' + where, args)[0]['n']
         # Total physical items for every matching order, not just the current page.
         # A virtual bundle line counts quantity x (books in the bundle).
@@ -778,7 +785,7 @@ def _oms_status(cur, trackings):
         return {}
     rows = _rows(cur, f"""
         SELECT tracking_number, oms_order_no, status, status_name, source,
-               is_exception, exception_desc
+               is_exception, exception_desc, partial_dismissed
         FROM oms_outbound_orders WHERE tracking_number IN ({','.join(['%s'] * len(keys))})
         ORDER BY COALESCE(oms_update_time, oms_create_time, synced_at) ASC, id ASC""", keys)
     latest = {}
@@ -805,6 +812,7 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
     """, args + [per_page, (page_number - 1) * per_page])
     contents = _package_contents(cur, [(r['store_id'], r['tracking']) for r in rows])
     oms = _oms_status(cur, [r['tracking'] for r in rows])
+    partials = _package_partials(cur, [(r['store_id'], r['tracking']) for r in rows])
     confirmed = _confirmed_books(cur, {(li['store_id'], li['order_id'])
                                        for lines in contents.values() for li in lines})
     for r in rows:
@@ -826,6 +834,7 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
             key = (li['store_id'], str(li['order_id']))
             r['conf'].append([] if key in seen else confirmed.get(key, []))
             seen.add(key)
+        r['partial'] = partials.get((r['store_id'], r['tracking']))
         r.update(skus=list(skus.items()), order_ids=order_ids,
                  total_qty=sum(skus.values()), oms=oms.get(r['tracking'].upper()),
                  ship_to=' '.join(x for x in (first.get('recipient_state'),
@@ -833,6 +842,184 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
         r['create_time_local'] = (r['create_time'].replace(tzinfo=timezone.utc).astimezone(display_tz)
                                   .strftime('%Y-%m-%d %I:%M %p')) if r['create_time'] else None
     return counts['n'], int(counts['pushable']), rows
+
+
+# ---- Partial packages -------------------------------------------------------------------
+# A package (store + tracking) is compared with its latest OMS outbound order by SKU:
+# books the package needs (bundles split, giveaway books drawn, AUCTION link lines replaced
+# by the books confirmed on Auction Match, TikTok-cancelled orders left out) against the
+# parcel's productList. Every order holding a SKU that OMS has too few of is "partial";
+# so is an order whose books are not decided yet (unconfirmed auction / undrawn giveaway).
+# The result is saved on the outbound row (partial_order_ids) for the OMS Status filter.
+# A package with a known gap that was sent another way is dismissed by hand
+# (partial_dismissed = the partial orders at that moment).
+PARTIAL_REFRESH_MAX = 3000      # packages re-compared per Orders search
+CANCELLED_ORDER = ('CANCELLED', 'CANCELED')
+
+
+def _norm_sku(value):
+    return str(value or '').strip().upper()
+
+
+def _json_list(value):
+    if value is None:
+        return []
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode('utf-8')
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []
+    return value if isinstance(value, list) else []
+
+
+def _oms_parcels(cur, trackings):
+    """{UPPER(tracking): latest outbound row with its productList as {sku: qty} (None = unknown)}."""
+    keys = list(dict.fromkeys(str(t).strip().upper() for t in trackings if t))
+    out = {}
+    for start in range(0, len(keys), 500):
+        chunk = keys[start:start + 500]
+        for r in _rows(cur, f"""
+            SELECT id, tracking_number, status, JSON_EXTRACT(raw_json, '$.productList') AS products,
+                   partial_dismissed
+            FROM oms_outbound_orders WHERE tracking_number IN ({','.join(['%s'] * len(chunk))})
+            ORDER BY COALESCE(oms_update_time, oms_create_time, synced_at) ASC, id ASC""", chunk):
+            products = None
+            if r['products'] is not None:
+                products = {}
+                for p in _json_list(r['products']):
+                    if isinstance(p, dict) and _norm_sku(p.get('sku')):
+                        sku = _norm_sku(p.get('sku'))
+                        products[sku] = products.get(sku, 0) + int(p.get('quantity') or 0)
+            out[r['tracking_number']] = {'id': r['id'], 'status': str(r['status'] or ''),
+                                         'products': products,
+                                         'dismissed': [str(v) for v in _json_list(r['partial_dismissed'])]}
+    return out
+
+
+def _is_auction_link(li):
+    """AUCTION line whose Seller SKU is the temporary link number (not a book SKU)."""
+    sku = str(li.get('seller_sku') or '').strip()
+    return (str(li.get('order_type') or '').upper() == 'AUCTION' and sku.isdigit() and len(sku) <= 4
+            and not li.get('giveaway') and not li.get('bundle_sku_id'))
+
+
+def _package_partials(cur, keys):
+    """{(store_id, tracking): None (no OMS parcel / productList unknown / cancelled) or
+    {'id', 'short': {sku: missing qty}, 'orders': [partial order ids], 'unresolved': [...],
+     'dismissed': [...], 'active': [partial orders not dismissed]}}"""
+    keys = list(dict.fromkeys(keys))
+    if not keys:
+        return {}
+    contents = _package_contents(cur, keys)
+    parcels = _oms_parcels(cur, [t for _, t in keys])
+    auction_orders = {(li['store_id'], li['order_id']) for lines in contents.values()
+                      for li in lines if _is_auction_link(li)}
+    confirmed = _confirmed_books(cur, auction_orders) if auction_orders else {}
+    out = {}
+    for key in keys:
+        m = parcels.get(str(key[1]).strip().upper())
+        if not m or m['status'] == '4' or m['products'] is None:
+            out[key] = None
+            continue
+        need, sku_orders, unresolved, auction_done = {}, {}, set(), set()
+
+        def add(sku, qty, oid):
+            need[sku] = need.get(sku, 0) + qty
+            sku_orders.setdefault(sku, set()).add(oid)
+
+        for li in contents.get(key, []):
+            if str(li.get('order_status') or '').upper() in CANCELLED_ORDER:
+                continue
+            oid = str(li['order_id'])
+            if _is_auction_link(li):
+                if oid in auction_done:
+                    continue
+                auction_done.add(oid)
+                books = confirmed.get((li['store_id'], oid)) or []
+                if not books:
+                    unresolved.add(oid)
+                for b in books:
+                    add(_norm_sku(b['sku']), 1, oid)
+                continue
+            sku = _norm_sku(li.get('seller_sku'))
+            if not sku:
+                if li.get('giveaway') or li.get('bundle_sku_id'):
+                    unresolved.add(oid)        # book not drawn / bundle contents unknown
+                continue                       # plain line without SKU (tote bag ...): not in OMS
+            add(sku, int(li.get('quantity') or 0), oid)
+        short = {sku: n - m['products'].get(sku, 0) for sku, n in need.items() if n > m['products'].get(sku, 0)}
+        orders = set(unresolved)
+        for sku in short:
+            orders |= sku_orders[sku]
+        orders = sorted(orders)
+        out[key] = {'id': m['id'], 'short': short, 'orders': orders, 'unresolved': sorted(unresolved),
+                    'dismissed': m['dismissed'], 'active': [o for o in orders if o not in m['dismissed']]}
+    return out
+
+
+def _refresh_partials(conn, cur, keys):
+    """Re-compare the packages and save partial_order_ids on their latest outbound row."""
+    results = _package_partials(cur, keys)
+    rows = [(json.dumps(r['orders']) if r['orders'] else None, r['id'])
+            for r in results.values() if r]
+    for start in range(0, len(rows), 500):
+        cur.executemany("""UPDATE oms_outbound_orders SET partial_order_ids = %s
+                           WHERE id = %s""", rows[start:start + 500])
+    if rows:
+        conn.commit()
+    return results
+
+
+def _refresh_partials_for_search(conn, cur, params):
+    """Packages of the current search (every filter except OMS Status) that exist in OMS,
+    so the OMS Status filter and counts see the current state. Skipped above
+    PARTIAL_REFRESH_MAX packages (a very wide range): the saved results are used then."""
+    where, args = _filters(params, {'oms'})
+    try:
+        keys = [(r['store_id'], r['tracking']) for r in _rows(cur, f"""
+            SELECT DISTINCT i.store_id, i.tracking_number AS tracking
+            FROM tkorders o
+            JOIN tkorders_items i ON i.store_id = o.store_id AND i.order_id = o.order_id
+            {where}{' AND ' if where else ' WHERE '}TRIM(COALESCE(i.tracking_number, '')) <> ''
+              AND EXISTS (SELECT 1 FROM oms_outbound_orders m
+                          WHERE m.tracking_number = UPPER(TRIM(i.tracking_number)))
+            LIMIT %s""", args + [PARTIAL_REFRESH_MAX + 1])]
+        if keys and len(keys) <= PARTIAL_REFRESH_MAX:
+            _refresh_partials(conn, cur, keys)
+    except mysql.connector.errors.Error as exc:
+        if exc.errno not in (1146, 1054):   # OMS table / partial columns not there yet
+            raise
+        conn.rollback()
+
+
+@orders_bp.route('/oms/partial-dismiss', methods=['POST'])
+@module_required(MODULE_TIKTOK_ORDERS)
+def partial_dismiss():
+    """body: tracking, undo. Dismiss = the package's partial orders right now stop showing as
+    Partial (the missing books were sent another way); undo brings the warning back."""
+    body = request.get_json(silent=True) or {}
+    tracking = str(body.get('tracking') or '').strip().upper()
+    if not tracking or len(tracking) > 128:
+        return jsonify(error='bad request'), 400
+    conn = get_db()
+    cur = conn.cursor(dictionary=True)
+    try:
+        latest = _oms_parcels(cur, [tracking]).get(tracking)
+        if not latest:
+            return jsonify(error='No OMS outbound order for this tracking number.'), 404
+        if body.get('undo'):
+            cur.execute('UPDATE oms_outbound_orders SET partial_dismissed = NULL WHERE id = %s', (latest['id'],))
+        else:
+            cur.execute("""UPDATE oms_outbound_orders
+                           SET partial_dismissed = COALESCE(partial_order_ids, JSON_ARRAY())
+                           WHERE id = %s""", (latest['id'],))
+        conn.commit()
+    finally:
+        cur.close()
+        conn.close()
+    return jsonify(ok=True)
 
 
 def _confirmed_books(cur, order_keys):
@@ -874,7 +1061,7 @@ def _package_contents(cur, keys):
     placeholders = ','.join(['(%s,%s)'] * len(keys))
     lines = _rows(cur, f"""
         SELECT i.store_id, i.tracking_number, i.order_id, i.line_item_id, i.sku_id, i.seller_sku,
-               i.quantity, o.order_type, o.warehouse_id, o.buyer_email, o.recipient_name, o.recipient_phone, o.recipient_state,
+               i.quantity, o.order_type, o.status AS order_status, o.warehouse_id, o.buyer_email, o.recipient_name, o.recipient_phone, o.recipient_state,
                o.recipient_city, o.recipient_postal_code, o.recipient_address_line1,
                o.recipient_address_line2, o.delivery_instruction
         FROM tkorders_items i

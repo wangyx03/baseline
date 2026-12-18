@@ -38,6 +38,8 @@ PAGE_LIST_PATH = '/v1/outboundOrder/pageList'
 DETAIL_PATH = '/v1/outboundOrder/detail'
 DETAIL_BATCH = 50       # outbound orders per detail call (outboundOrderNoList)
 OPEN_CHECK_MAX = 1000    # open orders re-read through the detail API per sync
+PRODUCTS_DAYS = 30       # orders created in the last N days get their productList filled
+PRODUCTS_MAX = 5000      # outbound orders whose productList is fetched per sync
 PAGE_SIZE = 50          # OMS rejects larger pages (code 10002 查询超过最大条数限制)
 
 # Candidate response field names, first non-empty wins. Adjust after --dump if needed.
@@ -195,7 +197,11 @@ ON DUPLICATE KEY UPDATE
     -- shipped / cancelled orders are no longer in exception
     is_exception = IF(VALUES(status) IN ('3', '4'), 0, is_exception),
     source = 'sync',
-    raw_json = VALUES(raw_json)
+    -- pageList may not carry productList: keep the one saved from the detail API
+    raw_json = IF(JSON_EXTRACT(VALUES(raw_json), '$.productList') IS NULL
+                  AND JSON_EXTRACT(raw_json, '$.productList') IS NOT NULL,
+                  JSON_SET(VALUES(raw_json), '$.productList', JSON_EXTRACT(raw_json, '$.productList')),
+                  VALUES(raw_json))
 """
 
 # Rows written by "Create package" when OMS did not return an order number use a
@@ -205,6 +211,59 @@ DELETE p FROM oms_outbound_orders p
 JOIN oms_outbound_orders r ON r.tracking_number = p.tracking_number AND r.source = 'sync'
 WHERE p.oms_order_no LIKE 'PUSH:%%'
 """
+
+
+SAVE_PRODUCTS_SQL = """UPDATE oms_outbound_orders
+    SET raw_json = JSON_SET(COALESCE(raw_json, JSON_OBJECT()), '$.productList', CAST(%s AS JSON))
+    WHERE oms_order_no = %s"""
+
+
+def fill_products(client, conn, progress=False, trackings=None):
+    """Save the parcel contents (productList: sku, quantity) of outbound orders that do not
+    have them yet, through the detail API (pageList may not return them). tkorders compares
+    them with the TikTok package to find partial packages.
+
+    trackings=None: orders created in the last PRODUCTS_DAYS days (timer / CLI). A list:
+    only those tracking numbers (OMS View sync). Cancelled orders are skipped.
+    """
+    cur = conn.cursor()
+    try:
+        base = """SELECT oms_order_no FROM oms_outbound_orders
+                  WHERE JSON_EXTRACT(raw_json, '$.productList') IS NULL
+                    AND COALESCE(status, '') <> '4' AND oms_order_no NOT LIKE 'PUSH:%%'"""
+        if trackings is None:
+            cur.execute(base + """ AND oms_create_time >= UTC_TIMESTAMP() - INTERVAL %s DAY
+                                 ORDER BY oms_create_time DESC LIMIT %s""", (PRODUCTS_DAYS, PRODUCTS_MAX))
+            order_nos = [r[0] for r in cur.fetchall()]
+        else:
+            keys = list(dict.fromkeys(str(t).strip().upper() for t in trackings if t))
+            order_nos = []
+            for i in range(0, len(keys), 500):
+                chunk = keys[i:i + 500]
+                cur.execute(base + f" AND tracking_number IN ({','.join(['%s'] * len(chunk))})", chunk)
+                order_nos.extend(r[0] for r in cur.fetchall())
+            order_nos = order_nos[:PRODUCTS_MAX]
+        saved = 0
+        for i in range(0, len(order_nos), DETAIL_BATCH):
+            batch = order_nos[i:i + DETAIL_BATCH]
+            try:
+                details = client._post(DETAIL_PATH, {'outboundOrderNoList': batch})
+            except Exception as exc:   # keep the sync result even if a detail call fails
+                print(f'Product fetch failed for {len(batch)} orders: {exc}', flush=True)
+                continue
+            details = details if isinstance(details, list) else [details] if details else []
+            rows = [(json.dumps(d['productList'], ensure_ascii=False, default=str), d['outboundOrderNo'])
+                    for d in details if isinstance(d, dict) and d.get('outboundOrderNo')
+                    and isinstance(d.get('productList'), list)]
+            if rows:
+                cur.executemany(SAVE_PRODUCTS_SQL, rows)
+                conn.commit()
+                saved += len(rows)
+            if progress:
+                print(f'product fetch {min(i + DETAIL_BATCH, len(order_nos))}/{len(order_nos)}', flush=True)
+        return {'products_saved': saved}
+    finally:
+        cur.close()
 
 
 def refresh_open_orders(client, conn, progress=False, trackings=None):
@@ -245,7 +304,7 @@ def refresh_open_orders(client, conn, progress=False, trackings=None):
                 print(f'Open-order check failed for {len(batch)} orders: {exc}', flush=True)
                 continue
             details = details if isinstance(details, list) else [details] if details else []
-            rows = []
+            rows, products = [], []
             for d in details:
                 if not isinstance(d, dict) or not d.get('outboundOrderNo'):
                     continue
@@ -263,6 +322,9 @@ def refresh_open_orders(client, conn, progress=False, trackings=None):
                     name = '已出库'
                 rows.append((status, name, parse_time(d.get('exceptionTime')), is_exc,
                              desc if is_exc else None, d['outboundOrderNo']))
+                if isinstance(d.get('productList'), list):
+                    products.append((json.dumps(d['productList'], ensure_ascii=False, default=str),
+                                     d['outboundOrderNo']))
             if rows:
                 cur.executemany("""UPDATE oms_outbound_orders
                                    SET status = COALESCE(%s, status),
@@ -270,6 +332,8 @@ def refresh_open_orders(client, conn, progress=False, trackings=None):
                                        exception_time = %s, is_exception = %s, exception_desc = %s,
                                        exception_checked_at = UTC_TIMESTAMP()
                                    WHERE oms_order_no = %s""", rows)
+                if products:
+                    cur.executemany(SAVE_PRODUCTS_SQL, products)
                 conn.commit()
             checked += len(rows)
             if progress:
@@ -311,6 +375,7 @@ def sync(start_dt, end_dt, time_type=None, page_size=PAGE_SIZE, progress=False, 
         cur.execute(CLEANUP_SQL)
         conn.commit()
         stats.update(refresh_open_orders(client, conn, progress, open_trackings))
+        stats.update(fill_products(client, conn, progress, open_trackings))
     finally:
         cur.close()
         conn.close()
@@ -346,7 +411,8 @@ def main():
           f'{stats["seen"]} OMS orders, {stats["saved"]} saved, {stats["no_tracking"]} without tracking, '
           f'{stats["skipped"]} skipped (no order number); '
           f'{stats.get("open_checked", 0)} open orders re-checked: '
-          f'{stats.get("exception_live", 0)} in exception, {stats.get("open_finished", 0)} now shipped/cancelled', flush=True)
+          f'{stats.get("exception_live", 0)} in exception, {stats.get("open_finished", 0)} now shipped/cancelled; '
+          f'{stats.get("products_saved", 0)} parcel contents saved', flush=True)
 
 
 if __name__ == '__main__':

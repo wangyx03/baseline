@@ -323,7 +323,12 @@ tr.pkg-open .pkg-col .pkg-extra { display:block; }
 <td>{% if p.oms %}{% if p.oms.is_exception %}<span class="pkg-badge bad" title="{{ p.oms.exception_desc or '' }}">OMS 异常</span> <span class="small">{{ p.oms.status_name or p.oms.status }}</span>
 <div class="small pkg-err">{{ (p.oms.exception_desc or '')|replace('OMS校验客户的库存不足:', '库存不足: ') }}</div>
 {% elif p.oms.status == '4' %}<span class="pkg-badge muted">OMS 已取消</span> <span class="small">can push again</span>
-{% else %}<span class="pkg-badge ok">In OMS</span>{% if p.oms.status_name or p.oms.status %} <span class="small">{{ p.oms.status_name or p.oms.status }}</span>{% endif %}{% endif %}
+{% elif p.partial and p.partial.active %}<span class="pkg-badge warn" title="OMS parcel holds fewer books than this package needs">Partial in OMS</span>{% if p.oms.status_name or p.oms.status %} <span class="small">{{ p.oms.status_name or p.oms.status }}</span>{% endif %}
+<div class="small pkg-err">{% for sku, n in p.partial.short.items() %}missing {{ sku }} × {{ n }}{{ '; ' if not loop.last }}{% endfor %}{% if p.partial.unresolved %}{{ '; ' if p.partial.short }}book not decided: {{ p.partial.unresolved|join(', ') }}{% endif %}</div>
+<div class="small">orders: <span class="mono">{{ p.partial.active|join(', ') }}</span></div>
+<button type="button" class="pkg-toggle" data-partial="dismiss" data-tracking="{{ p.tracking }}" title="The missing books were sent another way: stop showing this package as Partial">Mark sent</button>
+{% else %}<span class="pkg-badge ok">In OMS</span>{% if p.oms.status_name or p.oms.status %} <span class="small">{{ p.oms.status_name or p.oms.status }}</span>{% endif %}{% if p.partial and p.partial.orders %}
+<div class="small">partial, marked sent · <button type="button" class="pkg-toggle" data-partial="undo" data-tracking="{{ p.tracking }}" title="Show this package as Partial again">Undo</button></div>{% endif %}{% endif %}
 <div class="mono small">{{ p.oms.oms_order_no if not p.oms.oms_order_no.startswith('PUSH:') else 'pushed, awaiting sync' }}</div>
 {% else %}<span class="pkg-badge muted">Not in OMS</span>{% endif %}</td>
 </tr>
@@ -1159,6 +1164,29 @@ function togglePkgLines(btn) {
  document.getElementById('pkgClose').addEventListener('click', close);
  cancelBtn.addEventListener('click', close);
  // Clicking outside the dialog or pressing Esc does not close it: only × / Cancel / Close do.
+})();
+// ---- OMS View: Partial in OMS -> Mark sent / Undo ----
+(function () {
+ const rowsEl = document.getElementById('pkgRows');
+ if (!rowsEl) return;
+ const CSRF = {{ (csrf_token() if csrf_token is defined else '') | tojson }};
+ const URL = {{ url_for('orders.partial_dismiss') | tojson }};
+ rowsEl.addEventListener('click', async e => {
+  const b = e.target.closest('[data-partial]');
+  if (!b) return;
+  const undo = b.dataset.partial === 'undo';
+  if (!undo && !confirm('Mark the missing books of package ' + b.dataset.tracking + ' as sent?\nIt stops showing as Partial in OMS (Undo brings it back).')) return;
+  b.disabled = true;
+  try {
+   const headers = {'Content-Type': 'application/json'};
+   if (CSRF) headers['X-CSRFToken'] = CSRF;
+   const r = await fetch(URL, {method: 'POST', headers, credentials: 'same-origin',
+    body: JSON.stringify({tracking: b.dataset.tracking, undo})});
+   let j = null; try { j = await r.json(); } catch (err) { throw new Error('HTTP ' + r.status); }
+   if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+   location.reload();
+  } catch (err) { alert(err.message); b.disabled = false; }
+ });
 })();
 // ---- OMS View: Download menu (OMS Excel / Labels / Labels + packing slips) ----
 (function () {
