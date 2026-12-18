@@ -109,13 +109,16 @@ def _params(args, cur):
     # First visit 1-300; both boxes empty = no TK SS filter.
     ss_min = 1 if first else _int(args.get('ss_min'))
     ss_max = 300 if first else _int(args.get('ss_max'))
+    # Scanned book view filter: '' all rows, 'missing' only scans whose SKU has no title in book_sku,
+    # 'found' only scans with a title. View only: pairing always runs on the full list.
+    book = args.get('book') if args.get('book') in ('missing', 'found') else ''
     return {
         'store': store, 'store_id': store_id, 'tz': tz_name, 'tz_label': TIME_ZONES[tz_name], 'tzinfo': tz,
         'from': d_from.isoformat(), 'to': d_to.isoformat(),
         'from_hour': '' if h_from is None else str(h_from), 'to_hour': '' if h_to in (None, 24) else str(h_to),
         'start': utc(start), 'end': utc(end), 'otypes': otypes, 'whs': whs, 'statuses': statuses,
         'sessions': sessions, 'max_delay': max_delay, 'warehouses': warehouses,
-        'ss_min': ss_min, 'ss_max': ss_max,
+        'ss_min': ss_min, 'ss_max': ss_max, 'book': book,
     }
 
 
@@ -268,6 +271,7 @@ def page():
              'orders': len(orders), 'scans': len(scans)}
     ctx = None                          # last scan seen: session / round for "Add scan" at the end
     for n, r in enumerate(rows):
+        r['n'] = n
         o, s = r['order'], r['scan']
         if s:
             ctx = s
@@ -284,6 +288,11 @@ def page():
         stats[r['status']] += 1
         if r['status'] in ('bad', 'no_scan', 'no_order') and first_bad is None:
             first_bad = n
+    if p['book']:
+        want_title = p['book'] == 'found'
+        rows = [r for r in rows if r['scan'] and bool((r['scan'].get('book_title') or '').strip()) == want_title]
+        first_bad = next((r['n'] for r in rows if r['status'] in ('bad', 'no_scan', 'no_order')), None)
+        stats['shown'] = len(rows)
     return render_template(
         'auctiontl.html', rows=rows, stats=stats, first_bad=first_bad,
         values={k: v for k, v in p.items() if k not in ('tzinfo', 'warehouses', 'start', 'end')},

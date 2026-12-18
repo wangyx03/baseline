@@ -224,6 +224,11 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
      </div>
     </div>
    </div>
+   <label>Scanned book<select name="book" title="View only: rows are still paired on the full list">
+     <option value="" {% if not values.book %}selected{% endif %}>All</option>
+     <option value="missing" {% if values.book == 'missing' %}selected{% endif %}>Not found in book list</option>
+     <option value="found" {% if values.book == 'found' %}selected{% endif %}>Found</option>
+    </select></label>
    <div class="calendar-range-field">
  <label>Date Range ({{ values.tz_label }})</label>
  <button id="dateRangeButton" type="button" class="date-range-button"><span id="dateRangeText">Select dates</span><span>📅</span></button>
@@ -278,7 +283,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
    <span class="badge warn">No order {{ stats.no_order }}</span>
    {% if stats.elsewhere %}<span class="badge off">Confirmed to other orders {{ stats.elsewhere }}</span>{% endif %}
    {% if stats.nonbook %}<span class="badge off" title="Order lines without a numeric Seller SKU (e.g. tote bags): shown, never paired with a scan">Not auction {{ stats.nonbook }}</span>{% endif %}
-   · {{ stats.orders }} order books · {{ stats.scans }} scans
+   · {{ stats.orders }} order books · {{ stats.scans }} scans{% if stats.shown is defined %} · showing {{ stats.shown }} rows ({{ 'book not found' if values.book == 'missing' else 'book found' }}){% endif %}
   </div>
   <div class="row">
    {% if first_bad is not none %}<a class="btn outline" href="#row{{ first_bad }}">Jump to first problem ↓</a>{% endif %}
@@ -291,11 +296,11 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
   <tbody>
   {% for r in rows %}
    {% set o, s = r.order, r.scan %}
-   <tr id="row{{ loop.index0 }}" class="m-{{ r.status }}{% if loop.index0 == first_bad %} first-bad{% endif %}" data-status="{{ r.status }}"
+   <tr id="row{{ r.n }}" class="m-{{ r.status }}{% if r.n == first_bad %} first-bad{% endif %}" data-status="{{ r.status }}"
        {% if o %}data-order="{{ o.order_id }}"{% endif %} {% if s %}data-rec="{{ s.recording_id }}" data-qty="{{ s.quantity }}" data-week="{{ s.week_id }}" data-live="{{ s.live_id }}" data-round="{{ s.round_no }}" data-seq="{{ s.seq if s.seq is not none else '' }}"{% endif %}
        {% if r.ctx %}data-ctx-week="{{ r.ctx.week_id }}" data-ctx-live="{{ r.ctx.live_id }}" data-ctx-round="{{ r.ctx.round_no }}"{% endif %}>
     <td class="pick">{% if r.status in ('ok', 'bad') %}<input type="checkbox" class="pick-box">{% elif r.status in ('confirmed', 'elsewhere') %}<input type="checkbox" class="pick-box" data-confirmed="1">{% else %}<input type="checkbox" disabled>{% endif %}</td>
-    <td class="small">{{ loop.index }}</td>
+    <td class="small">{{ r.n + 1 }}</td>
     <td class="mono">{% if o %}{{ o.order_id }}{% if o.quantity > 1 %} <span class="small">({{ o.unit }}/{{ o.quantity }})</span>{% endif %}<div class="small">{{ o.status }}</div>{% else %}—{% endif %}</td>
     <td class="mono">{{ o.seller_sku if o and o.seller_sku else '—' }}</td>
     <td>{{ r.order_time or '—' }}</td>
