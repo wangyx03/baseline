@@ -358,7 +358,7 @@ tr.pkg-open .pkg-col .pkg-extra { display:block; }
  </div>
 </div>
 {% else %}
-<div class="table-scroll"><table><thead><tr><th>Store</th><th>Order ID</th><th>Status</th><th>Order Type</th><th><button type="button" class="created-sort" onclick="toggleCreatedSort()" title="Toggle created time sorting">Created ({{ tz_label }}) <span aria-hidden="true">{{ "↑" if sort_dir == "asc" else "↓" }}</span></button></th><th>Warehouse</th><th>Seller SKUs</th><th>Products</th><th>Qty</th><th>Tracking</th></tr></thead><tbody>{% for o in orders %}
+<div class="table-scroll"><table><thead><tr><th>Store</th><th>Order ID</th><th>Status</th><th>Order Type</th><th><button type="button" class="created-sort" onclick="toggleCreatedSort()" title="Toggle created time sorting">Created ({{ tz_label }}) <span aria-hidden="true">{{ "↑" if sort_dir == "asc" else "↓" }}</span></button></th><th>Warehouse</th><th>Seller SKUs</th><th>Products</th><th>Qty</th><th>Tracking</th><th>OMS</th></tr></thead><tbody>{% for o in orders %}
 <tr class="order-main-row">
 <td>{{ 'TU' if o.store_id==1 else 'VB' }}</td>
 <td class="mono nowrap">{{ o.order_id }}</td>
@@ -380,24 +380,25 @@ tr.pkg-open .pkg-col .pkg-extra { display:block; }
 </td>
 <td>{{ o.total_qty }}</td>
 <td class="nowrap">{{ o.tracking or '—' }}</td>
+<td class="nowrap">{% for m in o.oms_marks %}<div{% if not loop.first %} style="margin-top:4px"{% endif %}><span class="pkg-badge {{ {'shipped': 'ok', 'in_oms': 'ok', 'partial': 'warn', 'exception': 'bad'}.get(m.state, 'muted') }}"{% if o.oms_marks|length > 1 %} title="{{ m.tracking }}"{% endif %}>{{ m.label }}</span>{% if m.status_name and m.state not in ('shipped', 'cancelled') %} <span class="small">{{ m.status_name }}</span>{% endif %}{% if m.oms_order_no %}<div class="mono small">{{ m.oms_order_no }}</div>{% elif m.pushed %}<div class="small">pushed, awaiting sync</div>{% endif %}</div>{% endfor %}</td>
 </tr>
 {% if fb %}
 <tr id="bundle-{{ loop.index }}" class="bundle-row" hidden>
 <td colspan="6"></td>
 <td><div class="bundle-list">{% for c in fb %}<div class="bundle-line mono">{{ c.component_seller_sku or c.component_sku_id }}{% if c.sku_count > 1 %} ×{{ c.sku_count }}{% endif %}</div>{% endfor %}</div></td>
 <td><div class="bundle-list">{% for c in fb %}<div class="bundle-line" title="{{ c.component_title or '' }}">{{ c.component_title or c.component_product_id }}{% if c.sku_count > 1 %} ×{{ c.sku_count }}{% endif %}</div>{% endfor %}</div></td>
-<td colspan="2"></td>
+<td colspan="3"></td>
 </tr>
 {% endif %}
 {% if o.item_count > 1 %}
 <tr id="order-items-{{ loop.index }}" class="order-details-row" hidden>
-<td colspan="10">
+<td colspan="11">
   <strong>Order {{ o.order_id }} · {{ o.item_count }} line items</strong>
   <table class="order-details-table"><thead><tr><th>Seller SKU</th><th>Product</th><th>Product ID</th><th>Quantity</th></tr></thead>
   <tbody>{% for item in o.line_items %}<tr><td>{% if item.components %}<span class="bundle-tag">Bundle</span>{% for c in item.components %}<div class="mono">{{ c.component_seller_sku or c.component_sku_id }}{% if c.sku_count > 1 %} ×{{ c.sku_count }}{% endif %}</div>{% endfor %}{% elif item.gifts %}{% for g in item.gifts %}<div class="mono">🎁 {{ g }}</div>{% endfor %}{% else %}{{ item.seller_sku or '—' }}{% endif %}</td><td>{{ item.product_name or '—' }}{% if item.components %}{% for c in item.components %}<div class="bundle-sub">{{ c.component_title or c.component_product_id }}{% if c.sku_count > 1 %} ×{{ c.sku_count }}{% endif %}</div>{% endfor %}{% endif %}</td><td>{{ item.product_id or '—' }}</td><td>{{ item.quantity }}</td></tr>{% endfor %}</tbody></table>
 </td></tr>
 {% endif %}
-{% else %}<tr><td colspan="10">No matching orders.</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<tr><td colspan="11">No matching orders.</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}
 <div class="order-bottom-scroll" id="orderBottomScroll" aria-label="Horizontal order table scrollbar" tabindex="0"><div class="order-bottom-scroll-inner" id="orderBottomScrollInner"></div></div>
 <div class="paging" id="pagingBar"><span class="small">Page {{ page }} of {{ pages }}</span>

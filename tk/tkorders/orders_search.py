@@ -622,7 +622,9 @@ def page():
                 item['gifts'] = [a['isbn'] for a in gifts.get(
                     (item['store_id'], item['order_id'], item['line_item_id']), [])]
                 items_by_order.setdefault((item['store_id'], item['order_id']), []).append(item)
+        order_oms = _order_oms_marks(cur, orders) if orders and view == 'order' else {}
         for order in (orders if view == 'order' else []):
+            order['oms_marks'] = order_oms.get((order['store_id'], str(order['order_id'])), [])
             line_items = items_by_order.get((order['store_id'], order['order_id']), [])
             order['line_items'] = line_items
             order['item_count'] = len(line_items)
@@ -785,7 +787,7 @@ def _oms_status(cur, trackings):
         return {}
     rows = _rows(cur, f"""
         SELECT tracking_number, oms_order_no, status, status_name, source,
-               is_exception, exception_desc, partial_dismissed
+               is_exception, exception_desc, partial_order_ids, partial_dismissed
         FROM oms_outbound_orders WHERE tracking_number IN ({','.join(['%s'] * len(keys))})
         ORDER BY COALESCE(oms_update_time, oms_create_time, synced_at) ASC, id ASC""", keys)
     latest = {}
@@ -793,6 +795,50 @@ def _oms_status(cur, trackings):
         r['count'] = latest.get(r['tracking_number'], {}).get('count', 0) + 1
         latest[r['tracking_number']] = r
     return latest
+
+
+def _order_oms_marks(cur, orders):
+    """{(store_id, order_id): [{'tracking', 'state', 'label', 'status_name', 'oms_order_no'}]}
+    for the Orders View OMS column: one mark per tracking number of the order, from the
+    latest OMS outbound order of that tracking (same rules as the OMS Status filter)."""
+    tracks = {}
+    for o in orders:
+        tracks[(o['store_id'], str(o['order_id']))] = [t.strip() for t in str(o.get('tracking') or '').split(' | ')
+                                                       if t.strip()]
+    try:
+        oms = _oms_status(cur, [t for ts in tracks.values() for t in ts])
+    except mysql.connector.errors.Error as exc:
+        if exc.errno not in (1146, 1054):
+            raise
+        return {}
+    out = {}
+    for key, ts in tracks.items():
+        marks = []
+        for t in ts:
+            m = oms.get(t.upper())
+            if not m:
+                marks.append({'tracking': t, 'state': 'not_in_oms', 'label': 'Not in OMS'})
+                continue
+            no = m['oms_order_no'] or ''
+            mark = {'tracking': t, 'status_name': m['status_name'] or m['status'],
+                    'oms_order_no': '' if no.startswith('PUSH:') else no, 'pushed': no.startswith('PUSH:')}
+            partial = [str(v) for v in _json_list(m.get('partial_order_ids'))]
+            dismissed = [str(v) for v in _json_list(m.get('partial_dismissed'))]
+            if m['is_exception']:
+                mark.update(state='exception', label='OMS 异常')
+            elif str(m['status']) == '4':
+                mark.update(state='cancelled', label='OMS 已取消')
+            elif key[1] in partial and key[1] not in dismissed:
+                mark.update(state='partial', label='Partial in OMS')
+            elif str(m['status']) == '3':
+                mark.update(state='shipped', label='Shipped')
+            else:
+                mark.update(state='in_oms', label='In OMS')
+            marks.append(mark)
+        if not ts:
+            marks.append({'tracking': '', 'state': 'no_tracking', 'label': 'No tracking yet'})
+        out[key] = marks
+    return out
 
 
 def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, display_tz):
