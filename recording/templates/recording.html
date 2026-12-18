@@ -2840,7 +2840,8 @@ function normalizeScannedSku(value) {
 
     return String(value || "")
         .replace(/[\s-]+/g, "")
-        .trim();
+        .trim()
+        .toUpperCase();
 
 }
 
@@ -2868,10 +2869,12 @@ async function submitSettledScan() {
         return;
     }
 
-    if (!/^\d{13}$/.test(sku)) {
+    // Digits-only scans must be a full ISBN-13. Codes with letters (sticker
+    // barcodes) go to the server, which accepts them only if they are in book_sku.
+    if (/^\d+$/.test(sku) ? sku.length !== 13 : !/^[A-Z0-9]{4,13}$/.test(sku)) {
         showMessage(
             "Incomplete scan: received " + sku.length
-            + " digits (ISBN must be 13). Please scan again.",
+            + " characters (ISBN must be 13 digits). Please scan again.",
             "error"
         );
         skuInput.select();

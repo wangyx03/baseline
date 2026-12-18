@@ -595,9 +595,10 @@ function amPickBook(title, sub) {
   const render = () => {
    const typed = q.value.trim();
    items = [...items];
-   if (/^\d{3,}$/.test(typed) && !items.some(b => b.isbn === typed)) items.push({isbn: typed, raw: true});
+   const code = typed.replace(/[\s-]+/g, '').toUpperCase();
+   if (/^\d{13}$/.test(code) && !items.some(b => b.isbn === code)) items.push({isbn: code, raw: true});
    list.innerHTML = items.map((b, i) => b.raw
-    ? `<li data-i="${i}"><span class="mono">${esc(b.isbn)}</span> <span class="small">use this ISBN (not in the book list)</span></li>`
+    ? `<li data-i="${i}"><span class="mono">${esc(b.isbn)}</span> <span class="small">use this ISBN (not in the book list yet)</span></li>`
     : `<li data-i="${i}"><div>${esc(b.book_title) || '<span class="small">(no title)</span>'}</div><span class="mono">${esc(b.isbn)}</span> <span class="small">${esc([b.book_author, b.book_format].filter(Boolean).join(' · '))}</span></li>`).join('')
     || (typed.length >= 2 ? '<li class="small" style="cursor:default">No match</li>' : '');
    mark(items.length ? 0 : -1);

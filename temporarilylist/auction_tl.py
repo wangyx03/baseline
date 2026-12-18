@@ -375,17 +375,21 @@ def unconfirm():
 
 @bp.get('/books')
 def books():
-    """Book search for Add / Edit: q of digits matches ISBN prefix, otherwise every word must be
-    in the title or author. Up to 20 rows."""
+    """Book search for Add / Edit: a code (digits, or letters + digits like a sticker barcode)
+    matches the ISBN / code prefix, otherwise every word must be in the title or author.
+    Up to 20 rows."""
     q = (request.args.get('q') or '').strip()[:100]
     if len(q) < 2:
         return jsonify(books=[])
     conn = get_db()
     cur = conn.cursor(dictionary=True)
     try:
-        if q.isdigit():
+        code = q.replace('-', '').replace(' ', '').upper()
+        if code.isdigit() or (code.isalnum() and any(c.isdigit() for c in code) and len(code) >= 6):
+            # ISBN, or a sticker code such as M0D2097329341: match the code prefix
+            # (and, for codes with letters, also titles, in case it was a word).
             rows = _rows(cur, """SELECT isbn, book_title, book_author, book_format FROM book_sku
-                WHERE isbn LIKE %s ORDER BY isbn LIMIT 20""", (q + '%',))
+                WHERE isbn LIKE %s ORDER BY isbn LIMIT 20""", (code + '%',))
         else:
             words = [w for w in q.split() if w][:6]
             cond = ' AND '.join(["CONCAT_WS(' ', book_title, book_author) LIKE %s"] * len(words))

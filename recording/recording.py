@@ -50,6 +50,66 @@ RECORDING_SORT_SETTING_KEY = "round_seq_sort_direction"
 DEFAULT_RECORDING_SORT_DIRECTION = "DESC"
 
 
+def normalize_scan_sku(value):
+    """Scanner value -> SKU: spaces / hyphens removed, letters upper-case."""
+    return str(value or "").replace("-", "").replace(" ", "").strip().upper()
+
+
+def is_valid_isbn13(sku):
+
+    if not sku.isdigit() or len(sku) != 13:
+        return False
+
+    total = sum(
+        int(digit) * (1 if index % 2 == 0 else 3)
+        for index, digit in enumerate(sku[:12])
+    )
+
+    return int(sku[-1]) == (10 - total % 10) % 10
+
+
+def check_scan_sku(value):
+    """(sku, error). A scan is accepted when it is a valid ISBN-13, or when the
+    code already exists in book_sku (non-ISBN barcodes are added there by hand
+    first). Never persist a truncated / unknown scanner value."""
+
+    sku = normalize_scan_sku(value)
+
+    if not sku:
+        return sku, "SKU is empty"
+
+    if is_valid_isbn13(sku):
+        return sku, None
+
+    db = get_db()
+    cursor = db.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT 1 FROM book_sku WHERE isbn = %s LIMIT 1",
+            (sku,)
+        )
+        known = cursor.fetchone() is not None
+    finally:
+        cursor.close()
+        db.close()
+
+    if known:
+        return sku, None
+
+    if sku.isdigit() and len(sku) == 13:
+        return sku, (
+            "Invalid ISBN-13 checksum. Nothing was saved; "
+            "please scan the book again."
+        )
+
+    return sku, (
+        f"Incomplete or unknown scan: '{sku}' ({len(sku)} characters) is not "
+        "a valid ISBN-13 and is not in book_sku. Nothing was saved; scan again, "
+        "or add this code to book_sku first."
+    )
+
+
 def ensure_recording_settings_table(cursor):
 
     cursor.execute(
@@ -613,36 +673,19 @@ def record():
         }), 400
 
 
-    # Recording uses ISBN-13. Never persist a truncated scanner value.
-    # Hyphens/spaces are harmless and are removed before validation.
-    sku = sku.replace("-", "").replace(" ", "")
+    # ISBN-13 with a valid checksum, or a code already in book_sku (e.g. a
+    # non-ISBN sticker barcode added there by hand). Anything else is
+    # treated as a bad / truncated scan and nothing is saved.
+    sku, sku_error = check_scan_sku(sku)
 
-    if not sku.isdigit() or len(sku) != 13:
-
-        return jsonify({
-            "success": False,
-            "message": (
-                f"Incomplete or invalid scan: received {len(sku)} "
-                "characters; ISBN must contain exactly 13 digits. "
-                "Please scan again."
-            )
-        }), 400
-
-    checksum_total = sum(
-        int(digit) * (1 if index % 2 == 0 else 3)
-        for index, digit in enumerate(sku[:12])
-    )
-    expected_check_digit = (10 - checksum_total % 10) % 10
-
-    if int(sku[-1]) != expected_check_digit:
+    if sku_error:
 
         return jsonify({
             "success": False,
-            "message": (
-                "Invalid ISBN-13 checksum. Nothing was saved; "
-                "please scan the book again."
-            )
+            "message": sku_error
         }), 400
+
+
 
 
     if store_id is None:
@@ -1018,6 +1061,19 @@ def insert_recording_before():
             "success": False,
             "message":
                 "SKU is empty"
+        }), 400
+
+
+    # ISBN-13 with a valid checksum, or a code already in book_sku (e.g. a
+    # non-ISBN sticker barcode added there by hand). Anything else is
+    # treated as a bad / truncated scan and nothing is saved.
+    sku, sku_error = check_scan_sku(sku)
+
+    if sku_error:
+
+        return jsonify({
+            "success": False,
+            "message": sku_error
         }), 400
 
 
@@ -2609,6 +2665,19 @@ def update_recording(recording_id):
             "success": False,
             "message":
                 "SKU is empty"
+        }), 400
+
+
+    # ISBN-13 with a valid checksum, or a code already in book_sku (e.g. a
+    # non-ISBN sticker barcode added there by hand). Anything else is
+    # treated as a bad / truncated scan and nothing is saved.
+    sku, sku_error = check_scan_sku(sku)
+
+    if sku_error:
+
+        return jsonify({
+            "success": False,
+            "message": sku_error
         }), 400
 
 
