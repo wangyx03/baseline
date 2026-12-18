@@ -305,7 +305,8 @@ def page():
         session_options=[(s['live_id'], s['n']) for s in sessions],
         recording_api={'record': url_for('recording.record'),
                        'insert_before': url_for('recording.insert_recording_before'),
-                       'delete': url_for('recording.delete_recording', recording_id=0)},
+                       'delete': url_for('recording.delete_recording', recording_id=0),
+                       'update': url_for('recording.update_recording', recording_id=0)},
         extra_nav_links=([{'label': 'Orders', 'url': url_for('orders.page')}]
                          if has_module(MODULE_TIKTOK_ORDERS) else []))
 

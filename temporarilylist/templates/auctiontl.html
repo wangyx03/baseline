@@ -297,7 +297,7 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
   {% for r in rows %}
    {% set o, s = r.order, r.scan %}
    <tr id="row{{ r.n }}" class="m-{{ r.status }}{% if r.n == first_bad %} first-bad{% endif %}" data-status="{{ r.status }}"
-       {% if o %}data-order="{{ o.order_id }}"{% endif %} {% if s %}data-rec="{{ s.recording_id }}" data-qty="{{ s.quantity }}" data-week="{{ s.week_id }}" data-live="{{ s.live_id }}" data-round="{{ s.round_no }}" data-seq="{{ s.seq if s.seq is not none else '' }}"{% endif %}
+       {% if o %}data-order="{{ o.order_id }}"{% endif %} {% if s %}data-rec="{{ s.recording_id }}" data-qty="{{ s.quantity }}" data-week="{{ s.week_id }}" data-live="{{ s.live_id }}" data-round="{{ s.round_no }}" data-seq="{{ s.seq if s.seq is not none else '' }}" data-sku="{{ s.sku }}" data-remark="{{ s.remark or '' }}"{% endif %}
        {% if r.ctx %}data-ctx-week="{{ r.ctx.week_id }}" data-ctx-live="{{ r.ctx.live_id }}" data-ctx-round="{{ r.ctx.round_no }}"{% endif %}>
     <td class="pick">{% if r.status in ('ok', 'bad') %}<input type="checkbox" class="pick-box">{% elif r.status in ('confirmed', 'elsewhere') %}<input type="checkbox" class="pick-box" data-confirmed="1">{% else %}<input type="checkbox" disabled>{% endif %}</td>
     <td class="small">{{ r.n + 1 }}</td>
@@ -321,8 +321,9 @@ tr.first-bad td:first-child{border-left:3px solid #d92d20}
      {% elif r.kind in ('confirmed', 'elsewhere') %}
       <button class="btn sm outline" type="button" data-act="unconfirm">Unconfirm</button>
      {% else %}
-      {% if o %}<button class="btn sm outline" type="button" data-act="add" title="Record a missed scan here: type its ISBN; it goes into SKU Recording {{ 'before this scan' if s else 'at the end of the round' }}">Add scan</button>{% endif %}
-      {% if s %}<button class="btn sm outline" type="button" data-act="delete" title="Delete this scan from SKU Recording (later seq of the round move up)">Delete scan</button>{% endif %}
+      {% if o %}<button class="btn sm outline" type="button" data-act="add" title="Record a missed scan here: type its ISBN; it goes into SKU Recording {{ 'before this scan' if s else 'at the end of the round' }}">Add</button>{% endif %}
+      {% if s %}<button class="btn sm outline" type="button" data-act="edit" title="Change the ISBN of this scan in SKU Recording (keeps its seq and time)">Edit</button>{% endif %}
+      {% if s %}<button class="btn sm outline" type="button" data-act="delete" title="Delete this scan from SKU Recording (later seq of the round move up)">Delete</button>{% endif %}
      {% endif %}
     </td>
    </tr>
@@ -638,6 +639,12 @@ document.querySelector('.match-table').addEventListener('click', async e => {
      '\nLater seq of the round move up by one.')) { b.disabled = false; return; }
    await amCall(AM.rec.delete.replace(/0$/, tr.dataset.rec), 'DELETE',
     {week_id: tr.dataset.week, live_id: tr.dataset.live, store_id: AM.store});
+   amReload();
+  } else if (act === 'edit') {
+   const isbn = (prompt(`New ISBN for ${tr.dataset.live} · R${tr.dataset.round} · seq ${tr.dataset.seq} (now ${tr.dataset.sku}):`, '') || '').trim();
+   if (!isbn || isbn === tr.dataset.sku) { b.disabled = false; return; }
+   await amCall(AM.rec.update.replace(/0$/, tr.dataset.rec), 'PUT',
+    {week_id: tr.dataset.week, live_id: tr.dataset.live, store_id: AM.store, sku: isbn, remark: tr.dataset.remark || ''});
    amReload();
   } else if (act === 'add') {
    const isbn = (prompt(tr.dataset.rec
