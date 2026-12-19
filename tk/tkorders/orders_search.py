@@ -1202,6 +1202,10 @@ def create_packages():
     cfg = oms_packages.settings()
     if not oms_packages.is_configured(cfg):
         return jsonify(error='OMS_APP_KEY / OMS_APP_SECRET are not set.'), 400
+    # Draft / Submit switch of the Create package dialog wins over OMS_PKG_IS_SUBMIT.
+    chosen = str((body.get('options') or {}).get('is_submit', '') if isinstance(body.get('options'), dict) else '')
+    if chosen in ('0', '1'):
+        cfg = dict(cfg, is_submit=int(chosen))
     mode_error = oms_packages.submit_mode_error(cfg)
     if mode_error:
         return jsonify(error=mode_error), 400
