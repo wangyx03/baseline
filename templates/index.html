@@ -715,18 +715,18 @@ Operations Dashboard
     </div>
     {% endif %}
 
-        {% if current_user.has_access(
-            MODULE_PERMISSION_MANAGEMENT
-        ) %}
+        {% if current_user.has_access(MODULE_PERMISSION_MANAGEMENT)
+              or current_user.has_access(MODULE_STAFF_MANAGEMENT) %}
 
             <div class="section">
 
                 <div class="section-title">
-                    System Management
+                    Management
                 </div>
 
                 <div class="grid">
 
+                    {% if current_user.has_access(MODULE_PERMISSION_MANAGEMENT) %}
                     <a
                         class="card"
                         href="{{
@@ -750,6 +750,29 @@ Operations Dashboard
                         </div>
 
                     </a>
+                    {% endif %}
+
+                    {% if current_user.has_access(MODULE_STAFF_MANAGEMENT) %}
+                    <a
+                        class="card"
+                        href="{{ url_for('staff_management.staff_management_page') }}"
+                    >
+
+                        <div class="card-icon">
+                            👥
+                        </div>
+
+                        <div class="card-title">
+                            Staff Management
+                        </div>
+
+                        <div class="card-description">
+                            Add staff, set hour limits,
+                            Creator / Operator roles and Guest access.
+                        </div>
+
+                    </a>
+                    {% endif %}
 
                 </div>
 

@@ -38,6 +38,8 @@ MODULE_GIVEAWAY = 11
 
 MODULE_AUCTION_MATCH = 12
 
+MODULE_STAFF_MANAGEMENT = 13
+
 
 # =========================
 # Feature Permission Keys

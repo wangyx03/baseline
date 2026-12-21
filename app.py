@@ -30,7 +30,8 @@ from permissions.permissions import (
     MODULE_TIKTOK_LIVE,
     MODULE_TIKTOK_PRODUCTS,
     MODULE_GIVEAWAY,
-    MODULE_AUCTION_MATCH
+    MODULE_AUCTION_MATCH,
+    MODULE_STAFF_MANAGEMENT
 )
 
 from recording.recording import recording_bp
@@ -70,6 +71,7 @@ from tk.tklive.tkliveinfo_web import bp as tkliveinfo_bp
 from tk.tkproducts.tkproducts_web import bp as tkproducts_bp
 from giveaway.giveaway_web import bp as giveaway_bp
 from temporarilylist.auction_tl import bp as auction_bp
+from staff.staff_management import staff_management_bp
 
 
 BASE_DIR = Path(
@@ -177,6 +179,7 @@ app.register_blueprint(tkproducts_bp)
 app.register_blueprint(giveaway_bp)
 
 app.register_blueprint(auction_bp)
+app.register_blueprint(staff_management_bp)
 
 
 # =========================
@@ -384,7 +387,10 @@ def index():
             MODULE_GIVEAWAY,
 
         MODULE_AUCTION_MATCH=
-            MODULE_AUCTION_MATCH
+            MODULE_AUCTION_MATCH,
+
+        MODULE_STAFF_MANAGEMENT=
+            MODULE_STAFF_MANAGEMENT
     )
 
 
