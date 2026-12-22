@@ -20,13 +20,19 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer}
 tr.inactive td{color:#98a2b3;background:#fafbfc}
 tr.dirty td{background:#fffaeb}
 .tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.status-btn{min-width:84px;padding:5px 12px;border-radius:999px;border:1px solid;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.status-btn.on{background:#dcfae6;color:#067647;border-color:#a6f4c5}
+.status-btn.on:hover{background:#c7f5d8}
+.status-btn.off{background:#f2f4f7;color:#667085;border-color:#d0d5dd}
+.status-btn.off:hover{background:#e4e7ec}
+.status-btn:disabled{opacity:.6;cursor:wait}
 .msg{font-size:13px}.msg.err{color:#b42318}.msg.ok{color:#067647}
 {% endblock %}
 {% block content %}
 <div class="sm-page">
 <h1>Staff Management</h1>
 <p class="small">Staff and their LIVE roles (Creator / Operator) used by Schedule, Availability and Guest Availability.
-Staff are never deleted: turn <b>Active</b> off for someone who left (their schedules and availability stay).</p>
+Staff are never deleted: click <b>Active</b> to set someone who left to Inactive (their schedules and availability stay).</p>
 
 <section class="panel">
  <h2>Add staff</h2>
@@ -48,7 +54,7 @@ Staff are never deleted: turn <b>Active</b> off for someone who left (their sche
   <span class="small" id="countNote"></span>
  </div>
  <table>
-  <thead><tr><th>ID</th><th>Name</th><th>Daily hour limit</th><th class="c">Creator</th><th class="c">Operator</th><th class="c" title="Can fill availability through the guest link">Guest</th><th class="c">Active</th><th></th></tr></thead>
+  <thead><tr><th>ID</th><th>Name</th><th>Daily hour limit</th><th class="c">Creator</th><th class="c">Operator</th><th class="c" title="Can fill availability through the guest link">Guest</th><th class="c">Status</th><th></th></tr></thead>
   <tbody id="staffRows">
   {% for s in staff %}
    <tr data-id="{{ s.staff_id }}" class="{{ '' if s.active else 'inactive' }}" {% if not s.active %}hidden{% endif %}>
@@ -58,8 +64,8 @@ Staff are never deleted: turn <b>Active</b> off for someone who left (their sche
     <td class="c"><input type="checkbox" data-role="creator" {% if s.creator %}checked{% endif %}></td>
     <td class="c"><input type="checkbox" data-role="operator" {% if s.operator %}checked{% endif %}></td>
     <td class="c"><input type="checkbox" data-f="guest" {% if s.guest %}checked{% endif %}></td>
-    <td class="c"><input type="checkbox" data-f="active" {% if s.active %}checked{% endif %}></td>
-    <td class="nowrap"><button class="btn sm" type="button" data-save hidden>Save</button> <span class="msg"></span></td>
+    <td class="c"><button type="button" class="status-btn {{ 'on' if s.active else 'off' }}" data-status data-active="{{ 1 if s.active else 0 }}" title="Click to {{ 'deactivate' if s.active else 'activate' }}">{{ 'Active' if s.active else 'Inactive' }}</button></td>
+    <td class="nowrap"><button class="btn sm" type="button" data-save hidden>Save</button></td>
    </tr>
   {% else %}
    <tr><td colspan="8" class="small">No staff yet.</td></tr>
@@ -80,7 +86,7 @@ async function smCall(url, method, data) {
 function rowData(tr) {
  const f = k => tr.querySelector(`[data-f="${k}"]`);
  return {name: f('name').value.trim(), daily_hour_limit: f('daily_hour_limit').value,
-         guest: f('guest').checked, active: f('active').checked,
+         guest: f('guest').checked, active: tr.querySelector('[data-status]').dataset.active === '1',
          roles: [...tr.querySelectorAll('[data-role]:checked')].map(b => b.dataset.role)};
 }
 const rows = document.getElementById('staffRows'), showInactive = document.getElementById('showInactive');
@@ -88,7 +94,7 @@ function applyFilter() {
  let shown = 0, total = 0;
  rows.querySelectorAll('tr[data-id]').forEach(tr => {
   total++;
-  const active = tr.querySelector('[data-f="active"]').defaultChecked;
+  const active = tr.querySelector('[data-status]').dataset.active === '1';
   tr.hidden = !active && !showInactive.checked;
   if (!tr.hidden) shown++;
  });
@@ -100,21 +106,41 @@ applyFilter();
 rows.addEventListener('input', e => {
  const tr = e.target.closest('tr[data-id]'); if (!tr) return;
  tr.classList.add('dirty'); tr.querySelector('[data-save]').hidden = false;
- tr.querySelector('.msg').textContent = '';
+});
+// Status button: Active (green) <-> Inactive (grey), saved right away.
+function paintStatus(btn, active) {
+ btn.dataset.active = active ? '1' : '0';
+ btn.className = 'status-btn ' + (active ? 'on' : 'off');
+ btn.textContent = active ? 'Active' : 'Inactive';
+ btn.title = 'Click to ' + (active ? 'deactivate' : 'activate');
+ btn.closest('tr').classList.toggle('inactive', !active);
+}
+rows.addEventListener('click', async e => {
+ const btn = e.target.closest('[data-status]'); if (!btn) return;
+ const tr = btn.closest('tr');
+ const next = btn.dataset.active !== '1', data = rowData(tr);
+ if (!next && !confirm(`Set ${data.name} inactive? They no longer show in Schedule / Availability.`)) return;
+ data.active = next;
+ btn.disabled = true;
+ try {
+  await smCall(SM.update.replace(/0$/, tr.dataset.id), 'PUT', data);
+  paintStatus(btn, next);
+  // The row's other fields were saved with it.
+  tr.classList.remove('dirty'); tr.querySelector('[data-save]').hidden = true;
+  tr.querySelectorAll('input').forEach(i => { if (i.type === 'checkbox') i.defaultChecked = i.checked; else i.defaultValue = i.value; });
+
+ } catch (err) { alert(err.message); }
+ btn.disabled = false;
 });
 rows.addEventListener('click', async e => {
  const b = e.target.closest('[data-save]'); if (!b) return;
- const tr = b.closest('tr'), msg = tr.querySelector('.msg'), data = rowData(tr);
- if (!data.active && tr.querySelector('[data-f="active"]').defaultChecked &&
-     !confirm(`Set ${data.name} inactive? They no longer show in Schedule / Availability.`)) return;
+ const tr = b.closest('tr'), data = rowData(tr);
  b.disabled = true;
  try {
   await smCall(SM.update.replace(/0$/, tr.dataset.id), 'PUT', data);
   tr.classList.remove('dirty'); b.hidden = true;
   tr.querySelectorAll('input').forEach(i => { if (i.type === 'checkbox') i.defaultChecked = i.checked; else i.defaultValue = i.value; });
-  tr.classList.toggle('inactive', !data.active);
-  msg.className = 'msg ok'; msg.textContent = 'Saved';
- } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+ } catch (err) { alert(err.message); }
  b.disabled = false;
 });
 document.getElementById('addBtn').addEventListener('click', async e => {
