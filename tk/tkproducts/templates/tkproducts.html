@@ -261,13 +261,7 @@ document.addEventListener('click', event => {
    const last = data.last;
    if (last && last.ok) {
     setStatus("Sync finished\n" + last.message, "ok");
-    if (filtersDirty) {
-     setStatus("Sync finished — reload the page to see the new stock\n" + last.message, "ok");
-    } else {
-     // This reload only shows the new data; it must not start another auto sync.
-     try { sessionStorage.setItem(SKIP_KEY, "1"); } catch (e) {}
-     setTimeout(function () { location.reload(); }, 1200);
-    }
+    setTimeout(function () { location.reload(); }, 1200);
    } else if (last) {
     setStatus("Sync failed\n" + last.message, "err");
    }
@@ -306,46 +300,6 @@ document.addEventListener('click', event => {
   }
  });
 
- // Auto sync: opening the page from elsewhere or refreshing it pulls the catalog
- // (all stores). Search, filters and paging stay on this page and do not sync.
- const SKIP_KEY = "tkproducts_skip_autosync";
- let filtersDirty = false;
- const filterForm = document.getElementById("filters");
- if (filterForm) {
-  filterForm.addEventListener("input", function () { filtersDirty = true; });
-  filterForm.addEventListener("change", function () { filtersDirty = true; });
- }
-
- async function autoSync() {
-  button.disabled = true;
-  setStatus("Syncing from TikTok…", "run");
-  try {
-   const resp = await fetch(syncUrl, {
-    method: "POST",
-    headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({store: "ALL"})
-   });
-   const data = await resp.json();
-   if (resp.status === 202 || resp.status === 409) {
-    setStatus(data.message, "run");
-    startPolling();
-   } else {
-    setStatus(data.message || "Sync could not start", "err");
-    button.disabled = false;
-   }
-  } catch (e) {
-   setStatus("Sync could not start: " + e, "err");
-   button.disabled = false;
-  }
- }
-
- let skip = false;
- try { skip = sessionStorage.getItem(SKIP_KEY) === "1"; sessionStorage.removeItem(SKIP_KEY); } catch (e) {}
- const nav = (performance.getEntriesByType && performance.getEntriesByType("navigation")[0]) || {};
- let fromThisPage = false;
- try { fromThisPage = !!document.referrer && new URL(document.referrer).pathname === location.pathname; } catch (e) {}
- const wantAuto = !skip && (nav.type === "reload" || !fromThisPage);
-
- {% if sync_running %}startPolling();{% else %}if (wantAuto) autoSync();{% endif %}
+ {% if sync_running %}startPolling();{% endif %}
 })();
 </script>{% endblock %}
