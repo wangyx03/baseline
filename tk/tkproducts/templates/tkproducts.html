@@ -36,6 +36,7 @@
 .status.FAILED,.status.PLATFORM_DEACTIVATED,.status.FREEZE{background:#fef3f2;color:#b42318}
 .status.SELLER_DEACTIVATED,.status.DELETED{background:#f2f4f7;color:#667085}
 .table-scroll{overflow-x:auto;scrollbar-width:thin}
+.wh-stock{font-size:12px;white-space:nowrap}.wh-stock div{display:flex;justify-content:space-between;gap:10px}.wh-stock span{color:#475467}.wh-stock b{font-weight:600;font-variant-numeric:tabular-nums}
 table{border-collapse:collapse;width:100%;font-size:13px}
 th,td{padding:9px;border-bottom:1px solid #e9edf2;text-align:left;vertical-align:middle}
 th{white-space:nowrap;background:#f8fafc}
@@ -103,6 +104,15 @@ td.num,th.num{text-align:right}
    </div>
   </div>
   <div class="field">
+   <label>Warehouse (multiple)</label>
+   <div class="multi"><button class="multi-toggle" type="button" data-toggle="warehouses">Warehouse: All ▾</button>
+    <div class="multi-panel" id="warehouses" hidden>
+     <label><input type="checkbox" class="select-all"> All</label>
+     {% for w in warehouses %}<label><input type="checkbox" name="warehouse" value="{{ w.value }}" {% if w.value in selected_warehouses %}checked{% endif %}> {{ w.store }} · {{ w.name }} <span class="facet-count">{{ w.n }}</span></label>{% endfor %}
+    </div>
+   </div>
+  </div>
+  <div class="field">
    <label>Type</label>
    <select name="type">
     <option value="">All</option>
@@ -155,6 +165,7 @@ td.num,th.num{text-align:right}
     <th class="num">Stock</th>
     <th>Product ID</th>
     <th>SKU ID</th>
+    <th>Warehouse stock</th>
     <th>Updated (ET)</th>
    </tr>
   </thead>
@@ -172,10 +183,11 @@ td.num,th.num{text-align:right}
     <td class="num {% if not r.stock %}zero{% endif %}">{{ r.stock if r.stock is not none else '—' }}</td>
     <td class="mono nowrap">{{ r.product_id }}</td>
     <td class="mono nowrap">{{ r.sku_id }}</td>
+    <td class="wh-stock">{% for w in r.warehouse_stock %}<div title="{{ w.id }}"><span>{{ w.name }}</span> <b>{{ w.qty }}</b></div>{% else %}—{% endfor %}</td>
     <td class="nowrap">{{ r.updated_local or '—' }}</td>
    </tr>
   {% else %}
-   <tr><td colspan="10">No products match these filters.{% if not sync_state or sync_state[0].last_full_sync == 'never' %} Run a sync to load the catalog.{% endif %}</td></tr>
+   <tr><td colspan="11">No products match these filters.{% if not sync_state or sync_state[0].last_full_sync == 'never' %} Run a sync to load the catalog.{% endif %}</td></tr>
   {% endfor %}
   </tbody>
  </table>
@@ -192,8 +204,8 @@ td.num,th.num{text-align:right}
 {% endblock %}
 {% block scripts %}<script>
 // Multi-selects: no query value = All (every box shown checked); All/none submit as no parameter.
-const multiConfig = {stores: 'store', statuses: 'status'};
-const multiLabel = {stores: 'Store', statuses: 'Status'};
+const multiConfig = {stores: 'store', statuses: 'status', warehouses: 'warehouse'};
+const multiLabel = {stores: 'Store', statuses: 'Status', warehouses: 'Warehouse'};
 function multiBoxes(id) {
  return [...document.getElementById(id).querySelectorAll('input[type=checkbox]:not(.select-all)')];
 }

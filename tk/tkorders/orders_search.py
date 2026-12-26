@@ -326,6 +326,7 @@ def _filters(params, omit=None):
     statuses = [v for v in params.getlist('status') if v and v != 'all' and len(v) <= 64]
     order_types = list(dict.fromkeys(v for v in params.getlist('order_type') if v and v != 'all' and len(v) <= 64))
     warehouses = [v for v in params.getlist('warehouse') if v and v != 'all' and len(v) <= 90 and ':' in v]
+    fulfillments = list(dict.fromkeys(v for v in params.getlist('fulfillment') if v and v != 'all' and len(v) <= 64))
     if 'store' not in omit and stores:
         parts.append('o.store_id IN (' + ','.join(['%s'] * len(stores)) + ')')
         args.extend(stores)
@@ -340,6 +341,15 @@ def _filters(params, omit=None):
             args.extend(named_types)
         if '__null__' in order_types:
             conditions.append("(o.order_type IS NULL OR o.order_type = '')")
+        parts.append('(' + ' OR '.join(conditions) + ')')
+    if 'fulfillment' not in omit and fulfillments:
+        named = [v for v in fulfillments if v != '__null__']
+        conditions = []
+        if named:
+            conditions.append('o.fulfillment_type IN (' + ','.join(['%s'] * len(named)) + ')')
+            args.extend(named)
+        if '__null__' in fulfillments:
+            conditions.append("(o.fulfillment_type IS NULL OR o.fulfillment_type = '')")
         parts.append('(' + ' OR '.join(conditions) + ')')
     if 'warehouse' not in omit and warehouses:
         pairs = []
@@ -650,6 +660,13 @@ def page():
         for selected in params.getlist('order_type'):
             if selected not in ('', 'all', '__none__', '__null__') and selected not in known_types:
                 order_types.append({'value': selected, 'n': 0})
+        ful_where, ful_args = _filters(params, {'fulfillment'})
+        fulfillment_types = _rows(cur, 'SELECT o.fulfillment_type AS value, COUNT(*) AS n FROM tkorders o' + ful_where + ' GROUP BY o.fulfillment_type ORDER BY n DESC', ful_args)
+        unspecified_fulfillment_count = sum(r['n'] for r in fulfillment_types if not r['value'])
+        known_fulfillments = {t['value'] for t in fulfillment_types if t['value']}
+        for selected in params.getlist('fulfillment'):
+            if selected not in ('', 'all', '__none__', '__null__') and selected not in known_fulfillments:
+                fulfillment_types.append({'value': selected, 'n': 0})
         warehouse_where, warehouse_args = _filters(params, {'warehouse'})
         warehouses = _rows(cur, '''SELECT w.store_id, w.warehouse_id, w.warehouse,
             COUNT(o.order_id) AS n FROM warehouses w
@@ -727,6 +744,8 @@ def page():
                            selected_statuses=params.getlist('status'),
                            selected_order_types=params.getlist('order_type'),
                            selected_warehouses=params.getlist('warehouse'),
+                           fulfillment_types=fulfillment_types, unspecified_fulfillment_count=unspecified_fulfillment_count,
+                           selected_fulfillments=params.getlist('fulfillment'),
                            lives=lives, no_live_count=no_live_count,
                            selected_lives=params.getlist('live'),
                            oms_options=oms_options, selected_oms=params.getlist('oms'),

@@ -12,6 +12,7 @@ Normal updates still arrive through the product webhook worker.
 Access: users with the TikTok Products module (MODULE_TIKTOK_PRODUCTS = 10).
 """
 
+import json
 import threading
 from datetime import timezone
 from zoneinfo import ZoneInfo
@@ -80,6 +81,22 @@ def _multi(args, key, allowed=None):
     return list(dict.fromkeys(values))
 
 
+def _warehouse_pairs(args):
+    """Selected warehouses as (store_id, warehouse_id); values look like "1:7362809515345692462"."""
+    pairs = []
+    for value in _multi(args, "warehouse"):
+        store_id, _, warehouse_id = value.partition(":")
+        if store_id.isdigit() and int(store_id) in STORE_NAMES and warehouse_id.isdigit():
+            pairs.append((int(store_id), warehouse_id))
+    return pairs
+
+
+def _warehouse_names(cur):
+    """Names from the warehouses table (filled from orders); unknown ids show as the id."""
+    cur.execute("SELECT store_id, warehouse_id, warehouse FROM warehouses")
+    return {(r["store_id"], str(r["warehouse_id"])): r["warehouse"] for r in cur.fetchall() if r["warehouse"]}
+
+
 def _filters(args, omit=()):
     """WHERE clause for the SKU list. `omit` skips one dimension (for its facet counts)."""
     where, params = ["1=1"], []
@@ -91,6 +108,14 @@ def _filters(args, omit=()):
     if "status" not in omit and statuses:
         where.append("p.status IN (" + ",".join(["%s"] * len(statuses)) + ")")
         params.extend(statuses)
+    pairs = _warehouse_pairs(args)
+    if "warehouse" not in omit and pairs:
+        # SKU lists this warehouse in its TikTok inventory (any quantity).
+        where.append("(" + " OR ".join(
+            "(s.store_id = %s AND JSON_CONTAINS(s.inventory, JSON_OBJECT('warehouse_id', %s)))"
+            for _ in pairs) + ")")
+        for pair in pairs:
+            params.extend(pair)
     kind = args.get("type", "")
     if kind in ("bundle", "single"):
         where.append(("" if kind == "bundle" else "NOT ") + "EXISTS (SELECT 1 FROM tkproducts_bundle_items b "
@@ -177,7 +202,7 @@ def page():
         cur.execute(
             "SELECT p.store_id, p.product_id, p.product_name, p.status, "
             "p.create_time, p.update_time, s.sku_id, s.seller_sku, s.sku_name, "
-            "s.retail_price, s.currency, s.stock "
+            "s.retail_price, s.currency, s.stock, s.inventory "
             "FROM tkproducts_skus s JOIN tkproducts p "
             "ON p.store_id = s.store_id AND p.product_id = s.product_id "
             f"WHERE {where} ORDER BY {SORTS[sort]} LIMIT %s OFFSET %s",
@@ -210,6 +235,21 @@ def page():
         known = {x["value"] for x in statuses}
         statuses += [{"value": v, "n": 0} for v in _multi(args, "status") if v not in known]
 
+        names = _warehouse_names(cur)
+        wh_where, wh_params = _filters(args, omit={"warehouse"})
+        cur.execute(f"SELECT s.store_id, j.warehouse_id, COUNT(*) AS n {SKU_FROM}"
+                    "JOIN JSON_TABLE(s.inventory, '$[*]' COLUMNS ("
+                    "warehouse_id VARCHAR(32) PATH '$.warehouse_id')) j "
+                    f"WHERE {wh_where} AND j.warehouse_id IS NOT NULL "
+                    "GROUP BY s.store_id, j.warehouse_id", wh_params)
+        wh_counts = {(r["store_id"], str(r["warehouse_id"])): r["n"] for r in cur.fetchall()}
+        for pair in _warehouse_pairs(args):
+            wh_counts.setdefault(pair, 0)
+        warehouses = sorted(
+            ({"value": f"{sid}:{wid}", "store": STORE_NAMES.get(sid, sid),
+              "name": names.get((sid, wid)) or wid, "n": n} for (sid, wid), n in wh_counts.items()),
+            key=lambda w: (str(w["store"]), w["name"].lower()))
+
         cur.execute("SELECT status, COUNT(*) AS n FROM tkproducts_webhook_inbox "
                     "WHERE status IN ('PENDING','PROCESSING','FAILED') GROUP BY status")
         inbox = {r["status"]: r["n"] for r in cur.fetchall()}
@@ -221,11 +261,13 @@ def page():
     finally:
         conn.close()
 
+    selected_pairs = set(_warehouse_pairs(args))
     for r in rows:
         r["store"] = STORE_NAMES.get(r["store_id"], r["store_id"])
         r["updated_local"] = _fmt(r["update_time"])
         r["components"] = components.get((r["store_id"], r["sku_id"]), [])
         r["created_local"] = _fmt(r["create_time"])
+        r["warehouse_stock"] = _warehouse_stock(r, names, selected_pairs)
 
     query = {k: [v for v in vs if v] for k, vs in args.lists() if k != "page"}
     query = {k: vs for k, vs in query.items() if vs}
@@ -245,11 +287,36 @@ def page():
         store_counts=store_counts,
         selected_stores=_multi(args, "store", STORE_IDS),
         selected_statuses=_multi(args, "status"),
+        warehouses=warehouses,
+        selected_warehouses=_multi(args, "warehouse"),
         inbox=inbox,
         sync_state=sync_state,
         sync_running=running,
         last_log=last_log,
     )
+
+
+def _warehouse_stock(row, names, selected_pairs):
+    """Per-warehouse stock of one SKU, largest first. Shows warehouses with stock, plus any
+    warehouse picked in the filter even at 0."""
+    raw = row.get("inventory")
+    if isinstance(raw, (bytes, bytearray)):
+        raw = raw.decode("utf-8", "replace")
+    try:
+        inv = raw if isinstance(raw, list) else json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    out = []
+    for x in inv if isinstance(inv, list) else []:
+        if not isinstance(x, dict) or not x.get("warehouse_id"):
+            continue
+        wid = str(x["warehouse_id"])
+        qty = int(x.get("quantity") or 0)
+        key = (row["store_id"], wid)
+        if qty > 0 or key in selected_pairs:
+            out.append({"name": names.get(key) or wid, "id": wid, "qty": qty})
+    out.sort(key=lambda w: -w["qty"])
+    return out
 
 
 def _run_sync(shops, source):
