@@ -264,6 +264,26 @@
 .bundle-line { height:22px; line-height:22px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:420px; }
 .bundle-sub { font-size:12px; color:#596273; padding-left:8px; border-left:2px solid #e9d7fe; }
 .confirmed-sub { font-size:12px; color:#98a2b3; margin-top:2px; }
+.sku-edit { border:1px solid #d0d5dd; background:#fff; color:#1f5fbf; border-radius:6px; font:inherit; font-family:inherit; font-size:11px; padding:1px 7px; margin-top:4px; cursor:pointer; }
+.sku-edit:hover { background:#eef4ff; }
+.sku-edit.ic { margin:0 0 0 4px; padding:0 5px; font-size:11px; }
+.se-body { overflow:auto; padding:14px 20px; }
+.se-line { border:1px solid #e5e7eb; border-radius:10px; padding:12px 14px; margin-bottom:12px; }
+.se-line h4 { margin:0 0 4px; font-size:14px; }
+.se-meta { font-size:12px; color:#667085; margin-bottom:8px; }
+.se-src { display:inline-block; font-size:11px; border-radius:10px; padding:1px 8px; margin-left:6px; background:#f2f4f7; color:#344054; vertical-align:middle; }
+.se-src.manual { background:#fff4e5; color:#b54708; } .se-src.auction { background:#ecfdf3; color:#067647; } .se-src.giveaway { background:#f4f3ff; color:#5925dc; }
+.se-row { display:flex; align-items:center; gap:8px; margin:5px 0; font-size:13px; }
+.se-row input.isbn { width:170px; padding:6px 8px; border:1px solid #d0d5dd; border-radius:6px; font-family:ui-monospace,Consolas,monospace; }
+.se-row input.qty { width:64px; padding:6px 8px; border:1px solid #d0d5dd; border-radius:6px; }
+.se-row .t { color:#667085; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:360px; }
+.se-row .w { color:#98a2b3; font-size:12px; min-width:130px; }
+.se-x { border:0; background:none; color:#98a2b3; font-size:16px; cursor:pointer; }
+.se-actions { display:flex; gap:8px; margin-top:8px; align-items:center; flex-wrap:wrap; }
+.se-actions .btn { padding:5px 12px; font-size:13px; }
+.se-msg { font-size:12px; } .se-msg.err { color:#b42318; } .se-msg.ok { color:#067647; }
+.se-lock { background:#fef3f2; color:#b42318; border:1px solid #fecdca; border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:13px; }
+.se-help { font-size:12px; color:#667085; margin:0 0 8px; }
 .order-details-row td { background:#f8fafc; padding:12px 18px; }
 .order-details-table { width:100%; border-collapse:collapse; font-size:13px; }
 .order-details-table th,.order-details-table td { padding:8px 10px; border-bottom:1px solid #e5e7eb; }
@@ -317,8 +337,8 @@ tr.pkg-open .pkg-col .pkg-extra { display:block; }
 <td class="pkg-pick">{% if p.pushable %}<input type="checkbox" class="pkg-pick-box" value="{{ p.store_id }}:{{ p.tracking }}" checked>{% else %}<input type="checkbox" disabled title="Already in OMS">{% endif %}</td>
 <td>{{ 'TU' if p.store_id == 1 else 'VB' }}</td>
 <td class="mono nowrap">{{ p.tracking }}</td>
-<td class="mono nowrap pkg-col">{% for oid, sku, qty in p.lines %}<div class="pkg-line{{ ' pkg-extra' if not loop.first }}{{ ' pkg-same' if not loop.first and oid == p.lines[loop.index0 - 1][0] }}">{{ oid }}</div>{% set first_line = loop.first %}{% for c in p.conf[loop.index0] %}<div class="pkg-line{{ ' pkg-extra' if not first_line }}"></div>{% endfor %}{% endfor %}{% if p.lines|length > 1 %}<div class="pkg-line"><button type="button" class="pkg-toggle" onclick="togglePkgLines(this)" data-more="+{{ p.lines|length - 1 }} more">▶ +{{ p.lines|length - 1 }} more</button></div>{% endif %}</td>
-<td class="mono nowrap pkg-col">{% for oid, sku, qty in p.lines %}<div class="pkg-line{{ ' pkg-extra' if not loop.first }}">{{ sku }} × {{ qty }}</div>{% set first_line = loop.first %}{% for c in p.conf[loop.index0] %}<div class="pkg-line pkg-conf{{ ' pkg-extra' if not first_line }}" title="Confirmed in Auction Match: {{ c.sku }} {{ c.title or '' }}">{{ c.sku }} <span class="pkg-conf-title">{{ c.title or '' }}</span></div>{% endfor %}{% endfor %}{% if p.lines|length > 1 %}<div class="pkg-line small">{{ p.skus|length }} title{{ 's' if p.skus|length != 1 }} · {{ p.total_qty }} book{{ 's' if p.total_qty != 1 }}</div>{% endif %}</td>
+<td class="mono nowrap pkg-col">{% for oid, sku, qty in p.lines %}<div class="pkg-line{{ ' pkg-extra' if not loop.first }}{{ ' pkg-same' if not loop.first and oid == p.lines[loop.index0 - 1][0] }}">{{ oid }}{% if loop.first or oid != p.lines[loop.index0 - 1][0] %} <button type="button" class="sku-edit ic" data-store="{{ p.store_id }}" data-order="{{ oid }}" title="Edit SKU">✎</button>{% endif %}</div>{% set first_line = loop.first %}{% for c in p.conf[loop.index0] %}<div class="pkg-line{{ ' pkg-extra' if not first_line }}"></div>{% endfor %}{% endfor %}{% if p.lines|length > 1 %}<div class="pkg-line"><button type="button" class="pkg-toggle" onclick="togglePkgLines(this)" data-more="+{{ p.lines|length - 1 }} more">▶ +{{ p.lines|length - 1 }} more</button></div>{% endif %}</td>
+<td class="mono nowrap pkg-col">{% for oid, sku, qty in p.lines %}<div class="pkg-line{{ ' pkg-extra' if not loop.first }}">{{ sku }} × {{ qty }}</div>{% set first_line = loop.first %}{% for c in p.conf[loop.index0] %}<div class="pkg-line pkg-conf{{ ' pkg-extra' if not first_line }}" title="{{ c.src }}: {{ c.sku }} {{ c.title or '' }}">{{ c.sku }} <span class="pkg-conf-title">{{ c.title or '' }}</span></div>{% endfor %}{% endfor %}{% if p.lines|length > 1 %}<div class="pkg-line small">{{ p.skus|length }} title{{ 's' if p.skus|length != 1 }} · {{ p.total_qty }} book{{ 's' if p.total_qty != 1 }}</div>{% endif %}</td>
 <td>{{ p.total_qty }}</td>
 <td class="nowrap">{{ p.ship_to or '—' }}</td>
 <td class="nowrap">{{ p.create_time_local or '—' }}</td>
@@ -376,11 +396,12 @@ tr.pkg-open .pkg-col .pkg-extra { display:block; }
   {% if fb %}<span class="bundle-tag">Bundle</span> <button class="bundle-toggle" type="button" aria-expanded="false" aria-controls="bundle-{{ loop.index }}" onclick="toggleBundle(this)" title="Show bundle contents">{{ fb|length }} SKUs ▾</button>
   {% elif o.first_item and o.first_item.gifts %}{% for g in o.first_item.gifts %}<div class="mono" title="Giveaway book">🎁 {{ g }}</div>{% endfor %}
   {% else %}<span class="order-summary" title="{{ o.first_item.seller_sku if o.first_item else '' }}">{{ (o.first_item.seller_sku or '—') if o.first_item else '—' }}</span>{% endif %}
-  {% for c in o.confirmed %}<div class="confirmed-sub mono" title="Confirmed in Auction Match">{{ c.sku }}</div>{% endfor %}
+  {% for c in o.confirmed %}<div class="confirmed-sub mono" title="{{ c.src }}">{{ '✎ ' if c.manual }}{{ c.sku }}{% if c.manual and c.qty > 1 %} × {{ c.qty }}{% endif %}</div>{% endfor %}
+  <div><button type="button" class="sku-edit" data-store="{{ o.store_id }}" data-order="{{ o.order_id }}">Edit SKU</button></div>
   {% if o.item_count > 1 %}<button class="order-expand" type="button" aria-expanded="false" aria-controls="order-items-{{ loop.index }}" onclick="toggleOrderItems(this)">Show {{ o.item_count }} items ▾</button>{% endif %}
 </td>
 <td><span class="order-summary" title="{{ o.first_item.product_name if o.first_item else '' }}">{{ (o.first_item.product_name or '—') if o.first_item else '—' }}</span>
-  {% for c in o.confirmed %}<div class="confirmed-sub" title="Confirmed in Auction Match">{{ c.title or '—' }}</div>{% endfor %}
+  {% for c in o.confirmed %}<div class="confirmed-sub" title="{{ c.src }}">{{ c.title or '—' }}</div>{% endfor %}
   {% if fb %} <button class="bundle-toggle" type="button" aria-expanded="false" aria-controls="bundle-{{ loop.index }}" onclick="toggleBundle(this)" title="Show bundle contents">▾</button>{% endif %}
 </td>
 <td>{{ o.total_qty }}</td>
@@ -416,6 +437,13 @@ tr.pkg-open .pkg-col .pkg-extra { display:block; }
 {% if page<pages %}<button class="pg-btn" type="button" onclick="goPage({{ page+1 }})">Next ›</button><button class="pg-btn" type="button" onclick="goPage({{ pages }})" title="Last page">»</button>{% endif %}
 {% if pages > 1 %}<span class="pg-jump">Go to <input type="number" id="pageJump" min="1" max="{{ pages }}" value="{{ page }}" onkeydown="if(event.key==='Enter'){event.preventDefault();jumpPage();}"> <button class="pg-btn" type="button" onclick="jumpPage()">Go</button></span>{% endif %}
 </div></div></section></div>
+<div class="xf-backdrop" id="skuEditModal" hidden>
+ <div class="xf-dialog" role="dialog" aria-modal="true" aria-labelledby="seTitle" style="width:min(900px,100%)">
+  <div class="xf-head"><h3 id="seTitle">Edit SKU</h3><button type="button" class="xf-close" id="seClose" aria-label="Close">×</button></div>
+  <div class="se-body" id="seBody"></div>
+  <div class="xf-foot"><span class="small">Order of use: Edit SKU › Auction Match › bundle / giveaway › TikTok Seller SKU. Orders already in OMS cannot be changed.</span><div class="xf-actions"><button type="button" class="btn secondary" id="seDone">Close</button></div></div>
+ </div>
+</div>
 {% endblock %}
 {% block scripts %}<script>
 // ---- Two-month order date range picker ------------------------------------
@@ -1269,4 +1297,166 @@ function togglePkgLines(btn) {
  }));
 })();
 {% endif %}
+
+// ---- Edit SKU (one order): books set by hand / Auction Match scan / giveaway unit ----
+(function () {
+ const DETAIL = {{ url_for('order_manual.detail', store_id=0, order_id='ORDER') | tojson }};
+ const SAVE = {line: {{ url_for('order_manual.save_line') | tojson }},
+               recording: {{ url_for('order_manual.save_recording') | tojson }},
+               giveaway: {{ url_for('order_manual.save_giveaway') | tojson }}};
+ const CSRF = {{ (csrf_token() if csrf_token is defined else '') | tojson }};
+ const modal = document.getElementById('skuEditModal');
+ const body = document.getElementById('seBody');
+ const title = document.getElementById('seTitle');
+ if (!modal) return;
+ let cur = null, changed = false;
+ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const SRC = {manual: 'Set by hand', auction: 'Auction Match', auction_open: 'Auction · not confirmed',
+              bundle: 'Bundle contents', giveaway: 'Giveaway', tiktok: 'TikTok Seller SKU'};
+ async function post(url, data) {
+  const headers = {'Content-Type': 'application/json'};
+  if (CSRF) headers['X-CSRFToken'] = CSRF;
+  const r = await fetch(url, {method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify(data)});
+  let j = null;
+  try { j = await r.json(); } catch (e) { throw new Error('HTTP ' + r.status); }
+  if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+ }
+ function bookRow(b, dis) {
+  return '<div class="se-row book"><input class="isbn" value="' + esc(b.sku) + '" placeholder="ISBN / SKU"' + dis + '>' +
+   '<input class="qty" type="number" min="1" max="999" value="' + esc(b.qty || 1) + '"' + dis + '>' +
+   '<span class="t">' + esc(b.title || '') + '</span>' +
+   (dis ? '' : '<button type="button" class="se-x" data-act="rm" title="Remove">×</button>') + '</div>';
+ }
+ function booksEditor(books, key, dis, isManual) {
+  let h = '<div class="se-books" data-line="' + esc(key) + '">' + books.map(b => bookRow(b, dis)).join('') + '</div>';
+  if (!dis) {
+   h += '<div class="se-actions"><button type="button" class="xf-link" data-act="add">+ Add book</button>' +
+        '<button type="button" class="btn" data-act="save-line" data-line="' + esc(key) + '">Save</button>' +
+        (isManual ? '<button type="button" class="btn secondary" data-act="reset-line" data-line="' + esc(key) + '">' +
+                    (key === '' ? 'Delete extra books' : 'Delete (back to original)') + '</button>' : '') +
+        '<span class="se-msg"></span></div>';
+  }
+  return h;
+ }
+ function render(d) {
+  const dis = d.editable ? '' : ' disabled';
+  let h = d.editable ? '' : '<div class="se-lock">' + esc(d.locked_reason) + '</div>';
+  d.lines.forEach(li => {
+   const cls = li.source.startsWith('auction') ? 'auction' : li.source;
+   h += '<div class="se-line" data-line="' + esc(li.line_item_id) + '"><h4>' + esc(li.product_name || '—') +
+        '<span class="se-src ' + cls + '">' + esc(SRC[li.source] || li.source) + '</span></h4>' +
+        '<div class="se-meta">TikTok Seller SKU ' + esc(li.seller_sku || '—') + ' × ' + li.quantity +
+        (li.tracking ? ' · ' + esc(li.tracking) : '') + '</div>';
+   if (li.source === 'auction') {
+    h += '<p class="se-help">Confirmed on Auction Match: a change is saved on the scan itself (SKU Recording, logged).</p>';
+    li.scans.forEach(sc => {
+     h += '<div class="se-row"><span class="w">' + esc(sc.where) + '</span><input class="isbn" value="' + esc(sc.sku) + '"' + dis + '>' +
+          '<span class="t">' + esc(sc.title || '') + (sc.qty > 1 ? ' × ' + sc.qty : '') + '</span>' +
+          (dis ? '' : '<button type="button" class="btn" data-act="save-rec" data-rec="' + sc.recording_id + '">Save</button><span class="se-msg"></span>') + '</div>';
+    });
+   } else if (li.source === 'giveaway') {
+    h += '<p class="se-help">Giveaway book: must be an active pool book (Giveaway Pool rules).</p>';
+    li.units.forEach(u => {
+     const ud = (dis || u.locked) ? ' disabled' : '';
+     h += '<div class="se-row"><span class="w">Unit ' + u.unit_no + (u.locked ? ' · locked' : '') + '</span>' +
+          '<input class="isbn" value="' + esc(u.isbn) + '" placeholder="not drawn"' + ud + '>' +
+          '<span class="t">' + esc(u.title || '') + '</span>' +
+          (ud ? '' : '<button type="button" class="btn" data-act="save-gift" data-unit="' + u.unit_no + '">Save</button><span class="se-msg"></span>') + '</div>';
+    });
+   } else {
+    if (li.source !== 'manual' && d.editable) {
+     h += '<p class="se-help">Saving replaces this line with the books below (stored as set by hand; the TikTok order is not changed).</p>';
+    }
+    h += booksEditor(li.books.length ? li.books : [{sku: '', qty: li.quantity}], li.line_item_id, dis, li.source === 'manual');
+   }
+   h += '</div>';
+  });
+  h += '<div class="se-line" data-line=""><h4>Extra books<span class="se-src manual">added to the order</span></h4>' +
+       '<p class="se-help">Shipped in the same package as this order, on top of its lines.</p>' +
+       booksEditor(d.extras.length ? d.extras : [], '', dis, d.extras.length > 0) + '</div>';
+  body.innerHTML = h;
+ }
+ async function load() {
+  body.innerHTML = '<p class="small">Loading…</p>';
+  try {
+   const r = await fetch(DETAIL.replace('/0/', '/' + cur.store + '/').replace('ORDER', encodeURIComponent(cur.order)),
+                         {credentials: 'same-origin'});
+   const d = await r.json();
+   if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+   render(d);
+  } catch (e) { body.innerHTML = '<div class="se-lock">' + esc(e.message) + '</div>'; }
+ }
+ function open(store, order) {
+  cur = {store: Number(store), order: String(order)};
+  title.textContent = 'Edit SKU · ' + order;
+  modal.hidden = false;
+  load();
+ }
+ function close() {
+  modal.hidden = true;
+  if (changed) location.reload();
+ }
+ function msg(el, text, ok) {
+  const m = el.closest('.se-actions, .se-row').querySelector('.se-msg');
+  if (m) { m.textContent = text; m.className = 'se-msg ' + (ok ? 'ok' : 'err'); }
+ }
+ async function saveLine(btn, books) {
+  btn.disabled = true;
+  try {
+   await post(SAVE.line, {store_id: cur.store, order_id: cur.order, line_item_id: btn.dataset.line, books});
+   changed = true;
+   await load();
+  } catch (e) { msg(btn, e.message, false); btn.disabled = false; }
+ }
+ document.addEventListener('click', e => {
+  const b = e.target.closest('.sku-edit');
+  if (b) { e.preventDefault(); open(b.dataset.store, b.dataset.order); }
+ });
+ body.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'rm') { b.closest('.se-row').remove(); return; }
+  if (act === 'add') {
+   b.closest('.se-line').querySelector('.se-books').insertAdjacentHTML('beforeend', bookRow({sku: '', qty: 1}, ''));
+   return;
+  }
+  if (act === 'save-line') {
+   const rows = [...b.closest('.se-line').querySelectorAll('.se-books .book')];
+   const books = rows.map(r => ({sku: r.querySelector('.isbn').value.trim(), qty: Number(r.querySelector('.qty').value || 1)}))
+                     .filter(x => x.sku);
+   if (!books.length && b.dataset.line !== '') { msg(b, 'Enter at least one book, or use Delete.', false); return; }
+   return saveLine(b, books);
+  }
+  if (act === 'reset-line') {
+   // Only books set by hand (sku_manual) can be deleted; scans and giveaway books are kept
+   // on the SKU Recording / Giveaway Pool pages.
+   if (!window.confirm('Delete the books set by hand for this ' + (b.dataset.line === '' ? 'order (extra books)' : 'line') + '?')) return;
+   return saveLine(b, []);
+  }
+  const row = b.closest('.se-row');
+  const value = row.querySelector('.isbn').value.trim();
+  if (!value) { msg(b, 'Enter an ISBN.', false); return; }
+  b.disabled = true;
+  try {
+   if (act === 'save-rec') {
+    await post(SAVE.recording, {store_id: cur.store, order_id: cur.order, recording_id: Number(b.dataset.rec), sku: value});
+   } else if (act === 'save-gift') {
+    const data = {store_id: cur.store, order_id: cur.order, line_item_id: b.closest('.se-line').dataset.line,
+                  unit_no: Number(b.dataset.unit), isbn: value};
+    let r = await post(SAVE.giveaway, data);
+    if (r.warning) {
+     if (!window.confirm(r.warning)) { b.disabled = false; return; }
+     await post(SAVE.giveaway, Object.assign(data, {confirm: true}));
+    }
+   }
+   changed = true;
+   await load();
+  } catch (err) { msg(b, err.message, false); b.disabled = false; }
+ });
+ document.getElementById('seClose').addEventListener('click', close);
+ document.getElementById('seDone').addEventListener('click', close);
+ modal.addEventListener('click', e => { if (e.target === modal) close(); });
+})();
 </script>{% endblock %}

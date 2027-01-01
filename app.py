@@ -71,6 +71,7 @@ from tk.tklive.tkliveinfo_web import bp as tkliveinfo_bp
 from tk.tkproducts.tkproducts_web import bp as tkproducts_bp
 from giveaway.giveaway_web import bp as giveaway_bp
 from temporarilylist.auction_tl import bp as auction_bp
+from tk.tkorders.order_manual import bp as order_manual_bp
 from staff.staff_management import staff_management_bp
 
 
@@ -179,6 +180,7 @@ app.register_blueprint(tkproducts_bp)
 app.register_blueprint(giveaway_bp)
 
 app.register_blueprint(auction_bp)
+app.register_blueprint(order_manual_bp)
 app.register_blueprint(staff_management_bp)
 
 

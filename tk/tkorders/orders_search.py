@@ -21,6 +21,7 @@ import requests
 from permissions.permissions import module_required, has_module, MODULE_TIKTOK_ORDERS, MODULE_GIVEAWAY, MODULE_AUCTION_MATCH
 from db import get_db
 from tk.tkorders import oms_packages
+from tk.tkorders import order_manual
 from giveaway import service as giveaway
 
 orders_bp = Blueprint('orders', __name__, template_folder='templates', url_prefix='/orders')
@@ -197,7 +198,8 @@ def _item_col_expr(col, i, b):
 
 # Confirmed SKU / Title columns, summed up once per order (alias cf):
 #   - books confirmed on the Auction Match page (sku_recording.tk_order_id), in round / seq order;
-#   - giveaway books of ZERO_LOTTERY orders (giveaway_assignments), by line and unit.
+#   - giveaway books of ZERO_LOTTERY orders (giveaway_assignments), by line and unit;
+#   - books set by hand with Edit SKU (sku_manual), in the order they were saved.
 # A per-row subquery made MySQL scan all of sku_recording for every exported row
 # (it ignored idx_sr_tk_order), so the whole thing is computed once and joined.
 CONFIRMED_JOIN = """
@@ -215,6 +217,9 @@ CONFIRMED_JOIN = """
                 UNION ALL
                 SELECT a.store_id, a.order_id, a.isbn, 1, 0, a.line_item_id, a.unit_no
                 FROM giveaway_assignments a
+                UNION ALL
+                SELECT m.store_id, m.order_id, m.seller_sku, 2, 0, m.line_item_id, m.id
+                FROM sku_manual m
             ) u
             LEFT JOIN book_sku bk ON bk.isbn = u.isbn
             GROUP BY u.store_id, u.order_id
@@ -224,7 +229,10 @@ CONFIRMED_JOIN = """
 
 def _confirmed_join(fields):
     """CONFIRMED_JOIN when a Confirmed SKU / Title column is exported, else nothing."""
-    return CONFIRMED_JOIN if any(f['kind'] == 'confirmed' for f in fields) else ''
+    if not any(f['kind'] == 'confirmed' for f in fields):
+        return ''
+    order_manual.ensure_table()
+    return CONFIRMED_JOIN
 
 
 def _export_select_expr(field, rows):
@@ -625,8 +633,18 @@ def page():
             except mysql.connector.errors.Error as exc:
                 if exc.errno != 1054:        # tk_order_id column not added yet
                     raise
+            for books in confirmed.values():
+                for b in books:
+                    b['src'] = 'Confirmed in Auction Match'
+            # Books set with Edit SKU (sku_manual): line overrides first, then extra books.
+            manual = order_manual.manual_rows(cur, [(o['store_id'], o['order_id']) for o in orders])
             for o in orders:
-                o['confirmed'] = confirmed.get((o['store_id'], str(o['order_id'])), [])
+                key = (o['store_id'], str(o['order_id']))
+                by_line = manual.get(key, {})
+                o['confirmed'] = confirmed.get(key, []) + [
+                    dict(b, src='Set by hand (Edit SKU)' + (' · extra book' if lid == order_manual.EXTRA else ''),
+                         manual=True)
+                    for lid in sorted(by_line, key=lambda x: x == order_manual.EXTRA) for b in by_line[lid]]
             for item in item_rows:
                 item['components'] = components.get((item['store_id'], item['sku_id']), [])
                 item['gifts'] = [a['isbn'] for a in gifts.get(
@@ -878,8 +896,6 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
     contents = _package_contents(cur, [(r['store_id'], r['tracking']) for r in rows])
     oms = _oms_status(cur, [r['tracking'] for r in rows])
     partials = _package_partials(cur, [(r['store_id'], r['tracking']) for r in rows])
-    confirmed = _confirmed_books(cur, {(li['store_id'], li['order_id'])
-                                       for lines in contents.values() for li in lines})
     for r in rows:
         lines = contents.get((r['store_id'], r['tracking']), [])
         skus, order_ids = {}, []
@@ -890,15 +906,23 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
                 order_ids.append(li['order_id'])
         first = lines[0] if lines else {}
         r['lines'] = [(li['order_id'],
-                       ('🎁 ' if li.get('giveaway') else '') + (li['seller_sku'] or '—'),
+                       ('🎁 ' if li.get('giveaway') else '✎ ' if li.get('manual') else '')
+                       + (li['seller_sku'] or '—'),
                        int(li['quantity'] or 0)) for li in lines]
-        # Auction Match books under the first line of their order (same index as r['lines']).
-        seen = set()
+        # The lines already ship the Auction Match / Edit SKU books; a gray line under each
+        # shows the book title and where it comes from (same index as r['lines']).
         r['conf'] = []
         for li in lines:
-            key = (li['store_id'], str(li['order_id']))
-            r['conf'].append([] if key in seen else confirmed.get(key, []))
-            seen.add(key)
+            if li.get('manual'):
+                src = 'Set by hand (Edit SKU)' + (' · extra book' if li.get('extra') else '')
+            elif li.get('auction'):
+                src = 'Confirmed in Auction Match' if li['seller_sku'] else 'Auction book not confirmed yet'
+            else:
+                r['conf'].append([])
+                continue
+            r['conf'].append([{'sku': ('TK SS ' + str(li['tk_ss'])) if li.get('tk_ss') else '',
+                               'title': li.get('book_title') or ('' if li['seller_sku'] else 'not confirmed'),
+                               'src': src}])
         r['partial'] = partials.get((r['store_id'], r['tracking']))
         r.update(skus=list(skus.items()), order_ids=order_ids,
                  total_qty=sum(skus.values()), oms=oms.get(r['tracking'].upper()),
@@ -1010,8 +1034,8 @@ def _package_partials(cur, keys):
                 continue
             sku = _norm_sku(li.get('seller_sku'))
             if not sku:
-                if li.get('giveaway') or li.get('bundle_sku_id'):
-                    unresolved.add(oid)        # book not drawn / bundle contents unknown
+                if li.get('giveaway') or li.get('bundle_sku_id') or li.get('auction'):
+                    unresolved.add(oid)        # book not drawn / bundle unknown / auction not confirmed
                 continue                       # plain line without SKU (tote bag ...): not in OMS
             add(sku, int(li.get('quantity') or 0), oid)
         short = {sku: n - m['products'].get(sku, 0) for sku, n in need.items() if n > m['products'].get(sku, 0)}
@@ -1120,6 +1144,11 @@ def _package_contents(cur, keys):
     Lottery lines (ZERO_LOTTERY or unspecified order type, no Seller SKU, not a bundle) become one line per unit with the book already
     drawn on the Giveaway Pool page. Nothing is drawn here: a unit without a book keeps
     an empty Seller SKU, so that package is skipped by push / export until it is drawn.
+
+    Precedence per line: books set with Edit SKU (sku_manual) > books confirmed on
+    Auction Match (the order's scans replace its AUCTION link line; not confirmed yet =
+    empty Seller SKU, skipped) > bundle contents / giveaway book > TikTok Seller SKU.
+    Extra books of an order (Edit SKU) go with its first line in the package.
     """
     if not keys:
         return {}
@@ -1136,10 +1165,31 @@ def _package_contents(cur, keys):
     """, [v for key in keys for v in key])
     components = _bundle_components(cur, lines)
     gifts = _giveaway_books(cur, lines)
+    order_keys = {(li['store_id'], str(li['order_id'])) for li in lines}
+    manual = order_manual.manual_rows(cur, order_keys)
+    scans = order_manual.auction_scans(cur, {(li['store_id'], str(li['order_id'])) for li in lines
+                                             if order_manual.is_auction_link(li)})
+    scans_used, extras_done = set(), set()
     out = {}
     for li in lines:
+        okey = (li['store_id'], str(li['order_id']))
+        by_line = manual.get(okey, {})
+        lid = str(li['line_item_id'])
         parts = components.get((li['store_id'], li['sku_id'])) or []
-        if parts:       # bundles first: a bundle line has no seller SKU either
+        if lid in by_line:
+            expanded = [dict(li, seller_sku=b['sku'], quantity=b['qty'], manual=True, book_title=b['title'])
+                        for b in by_line[lid]]
+        elif order_manual.is_auction_link(li):
+            if okey in scans_used:
+                expanded = []       # the order's scans already went with its first link line
+            else:
+                scans_used.add(okey)
+                expanded = [dict(li, seller_sku=sc['sku'], quantity=int(sc['quantity']), auction=True,
+                                 tk_ss=li['seller_sku'], book_title=sc['book_title'])
+                            for sc in scans.get(okey) or []]
+                if not expanded:
+                    expanded = [dict(li, seller_sku='', auction=True, tk_ss=li['seller_sku'])]
+        elif parts:     # bundles first: a bundle line has no seller SKU either
             qty = int(li['quantity'] or 0)
             expanded = [dict(li, seller_sku=c['component_seller_sku'],
                              quantity=qty * int(c['sku_count'] or 1), bundle_sku_id=li['sku_id'])
@@ -1152,6 +1202,11 @@ def _package_contents(cur, keys):
                         for u in range(1, qty + 1)]
         else:
             expanded = [li]
+        if by_line.get(order_manual.EXTRA) and okey not in extras_done:
+            extras_done.add(okey)
+            expanded = expanded + [dict(li, seller_sku=b['sku'], quantity=b['qty'], manual=True,
+                                        extra=True, book_title=b['title'])
+                                   for b in by_line[order_manual.EXTRA]]
         out.setdefault((li['store_id'], li['tracking_number']), []).extend(expanded)
     return out
 
@@ -1282,6 +1337,10 @@ def create_packages():
             if any(li.get('giveaway') and not (li.get('seller_sku') or '').strip() for li in lines):
                 results.append(dict(ref, state='skipped',
                                     message='giveaway book not drawn yet (Giveaway Pool → Lottery draws)'))
+                continue
+            if any(li.get('auction') and not (li.get('seller_sku') or '').strip() for li in lines):
+                results.append(dict(ref, state='skipped',
+                                    message='auction book not confirmed yet (Auction Match or Edit SKU)'))
                 continue
             if any(not (li.get('seller_sku') or '').strip() for li in lines):
                 # Never send a partial package: a line without SKU would be left out.
