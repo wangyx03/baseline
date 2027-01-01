@@ -407,14 +407,14 @@ def _filters(params, omit=None):
                  "WHERE sku_gift.store_id=o.store_id "
                  "AND sku_gift.order_id=o.order_id "
                  "AND sku_gift.isbn REGEXP '^9[0-9]{12}$') "
-                 # IN (...) instead of a correlated EXISTS: MySQL ignored idx_sr_tk_order for
-                 # a per-order subquery on sku_recording (full scan per order); the IN list is
-                 # computed once.
-                 "OR (o.store_id, o.order_id) IN (SELECT sku_rec.store_id, sku_rec.tk_order_id "
-                 "FROM sku_recording sku_rec WHERE sku_rec.tk_order_id IS NOT NULL "
-                 "AND sku_rec.sku REGEXP '^9[0-9]{12}$') "
-                 "OR (o.store_id, o.order_id) IN (SELECT sku_man.store_id, sku_man.order_id "
-                 "FROM sku_manual sku_man WHERE sku_man.seller_sku REGEXP '^9[0-9]{12}$'))")
+                 # Single-column, uncorrelated IN lists (TikTok order ids are unique across
+                 # stores): MySQL builds each list once and probes it per order. A correlated
+                 # EXISTS, or a (store_id, order_id) row IN under OR / NOT, was evaluated per
+                 # order with a full scan of sku_recording (504 on "Does not match").
+                 "OR o.order_id IN (SELECT sku_rec.tk_order_id FROM sku_recording sku_rec "
+                 "WHERE sku_rec.tk_order_id IS NOT NULL AND sku_rec.sku REGEXP '^9[0-9]{12}$') "
+                 "OR o.order_id IN (SELECT sku_man.order_id FROM sku_manual sku_man "
+                 "WHERE sku_man.seller_sku REGEXP '^9[0-9]{12}$'))")
     if 'sku_rule' not in omit and sku_rule in ('match', 'nonmatch'):
         order_manual.ensure_table()
     if 'sku_rule' not in omit:
