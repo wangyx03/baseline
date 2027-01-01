@@ -274,7 +274,7 @@
 .se-src { display:inline-block; font-size:11px; border-radius:10px; padding:1px 8px; margin-left:6px; background:#f2f4f7; color:#344054; vertical-align:middle; }
 .se-src.manual { background:#fff4e5; color:#b54708; } .se-src.auction { background:#ecfdf3; color:#067647; } .se-src.giveaway { background:#f4f3ff; color:#5925dc; }
 .se-row { display:flex; align-items:center; gap:8px; margin:5px 0; font-size:13px; }
-.se-row input.isbn { width:170px; padding:6px 8px; border:1px solid #d0d5dd; border-radius:6px; font-family:ui-monospace,Consolas,monospace; }
+.se-row input.isbn { width:240px; padding:6px 8px; border:1px solid #d0d5dd; border-radius:6px; font-family:ui-monospace,Consolas,monospace; }
 .se-row input.qty { width:64px; padding:6px 8px; border:1px solid #d0d5dd; border-radius:6px; }
 .se-row .t { color:#667085; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:360px; }
 .se-row .w { color:#98a2b3; font-size:12px; min-width:130px; }
@@ -284,6 +284,11 @@
 .se-msg { font-size:12px; } .se-msg.err { color:#b42318; } .se-msg.ok { color:#067647; }
 .se-lock { background:#fef3f2; color:#b42318; border:1px solid #fecdca; border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:13px; }
 .se-help { font-size:12px; color:#667085; margin:0 0 8px; }
+.se-sug { position:fixed; z-index:2100; list-style:none; margin:0; padding:4px 0; background:#fff; border:1px solid #d0d5dd; border-radius:8px; box-shadow:0 10px 24px #0002; max-height:280px; overflow:auto; max-width:560px; }
+.se-sug li { padding:6px 10px; cursor:pointer; font-size:13px; }
+.se-sug li.on, .se-sug li:hover { background:#eef4ff; }
+.se-sug li .mono { font-family:ui-monospace,Consolas,monospace; font-size:12px; color:#344054; }
+.se-sug li .small { color:#667085; font-size:12px; }
 .order-details-row td { background:#f8fafc; padding:12px 18px; }
 .order-details-table { width:100%; border-collapse:collapse; font-size:13px; }
 .order-details-table th,.order-details-table td { padding:8px 10px; border-bottom:1px solid #e5e7eb; }
@@ -1323,7 +1328,7 @@ function togglePkgLines(btn) {
   return j;
  }
  function bookRow(b, dis) {
-  return '<div class="se-row book"><input class="isbn" value="' + esc(b.sku) + '" placeholder="ISBN / SKU"' + dis + '>' +
+  return '<div class="se-row book"><input class="isbn" value="' + esc(b.sku) + '" placeholder="ISBN, SKU or title" autocomplete="off"' + dis + '>' +
    '<input class="qty" type="number" min="1" max="999" value="' + esc(b.qty || 1) + '"' + dis + '>' +
    '<span class="t">' + esc(b.title || '') + '</span>' +
    (dis ? '' : '<button type="button" class="se-x" data-act="rm" title="Remove">×</button>') + '</div>';
@@ -1334,11 +1339,73 @@ function togglePkgLines(btn) {
    h += '<div class="se-actions"><button type="button" class="xf-link" data-act="add">+ Add book</button>' +
         '<button type="button" class="btn" data-act="save-line" data-line="' + esc(key) + '">Save</button>' +
         (isManual ? '<button type="button" class="btn secondary" data-act="reset-line" data-line="' + esc(key) + '">' +
-                    (key === '' ? 'Delete extra books' : 'Delete (back to original)') + '</button>' : '') +
+                    'Delete (back to original)</button>' : '') +
         '<span class="se-msg"></span></div>';
   }
   return h;
  }
+ // ---- Book search under an ISBN input: title / author words or an ISBN prefix (same as Auction Match)
+ const BOOKS = {{ url_for('order_manual.books') | tojson }};
+ const sug = document.createElement('ul');
+ sug.className = 'se-sug'; sug.hidden = true; document.body.appendChild(sug);
+ let sugInput = null, sugItems = [], sugOn = -1, sugTimer = null, sugSeq = 0;
+ function sugPlace() {
+  const r = sugInput.getBoundingClientRect();
+  sug.style.left = r.left + 'px'; sug.style.top = (r.bottom + 2) + 'px';
+  sug.style.minWidth = Math.max(r.width, 360) + 'px';
+ }
+ function sugHide() { sug.hidden = true; sugItems = []; sugOn = -1; }
+ function sugMark(i) {
+  sugOn = i;
+  [...sug.children].forEach((li, n) => li.classList.toggle('on', n === i));
+  if (sug.children[i]) sug.children[i].scrollIntoView({block: 'nearest'});
+ }
+ function sugRender() {
+  const code = sugInput.value.replace(/[\s-]+/g, '').toUpperCase();
+  if (/^\d{13}$/.test(code) && !sugItems.some(b => b.isbn === code)) sugItems.push({isbn: code, raw: true});
+  if (!sugItems.length) { sug.innerHTML = '<li class="small" style="cursor:default">No match</li>'; }
+  else sug.innerHTML = sugItems.map((b, i) => b.raw
+   ? '<li data-i="' + i + '"><span class="mono">' + esc(b.isbn) + '</span> <span class="small">use this ISBN (not in the book list yet)</span></li>'
+   : '<li data-i="' + i + '"><div>' + (esc(b.book_title) || '<span class="small">(no title)</span>') + '</div><span class="mono">' +
+     esc(b.isbn) + '</span> <span class="small">' + esc([b.book_author, b.book_format].filter(Boolean).join(' · ')) + '</span></li>').join('');
+  sugPlace(); sug.hidden = false; sugMark(sugItems.length ? 0 : -1);
+ }
+ function sugPick(i) {
+  const b = sugItems[i];
+  if (!b || !sugInput) return;
+  sugInput.value = b.isbn;
+  const t = sugInput.closest('.se-row').querySelector('.t');
+  if (t) t.textContent = b.book_title || '';
+  sugHide();
+ }
+ body.addEventListener('input', e => {
+  const inp = e.target.closest('input.isbn');
+  if (!inp) return;
+  sugInput = inp;
+  clearTimeout(sugTimer);
+  sugTimer = setTimeout(async () => {
+   const q = inp.value.trim(), my = ++sugSeq;
+   if (q.length < 2) { sugHide(); return; }
+   try {
+    const j = await (await fetch(BOOKS + '?q=' + encodeURIComponent(q), {credentials: 'same-origin'})).json();
+    if (my !== sugSeq || sugInput !== inp || document.activeElement !== inp) return;
+    sugItems = j.books || []; sugRender();
+   } catch (err) { /* search is only a helper; typing an ISBN still works */ }
+  }, 250);
+ });
+ body.addEventListener('keydown', e => {
+  if (sug.hidden || e.target !== sugInput) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); if (sugItems.length) sugMark(Math.min(sugOn + 1, sugItems.length - 1)); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); if (sugItems.length) sugMark(Math.max(sugOn - 1, 0)); }
+  else if (e.key === 'Enter') { e.preventDefault(); sugPick(sugOn); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); sugHide(); }
+ });
+ sug.addEventListener('mousedown', e => {
+  const li = e.target.closest('li[data-i]');
+  if (li) { e.preventDefault(); sugPick(Number(li.dataset.i)); }
+ });
+ body.addEventListener('focusout', e => { if (e.target === sugInput) setTimeout(() => { if (document.activeElement !== sugInput) sugHide(); }, 150); });
+ body.addEventListener('scroll', () => { if (!sug.hidden && sugInput) sugPlace(); });
  function render(d) {
   const dis = d.editable ? '' : ' disabled';
   let h = d.editable ? '' : '<div class="se-lock">' + esc(d.locked_reason) + '</div>';
@@ -1372,9 +1439,6 @@ function togglePkgLines(btn) {
    }
    h += '</div>';
   });
-  h += '<div class="se-line" data-line=""><h4>Extra books<span class="se-src manual">added to the order</span></h4>' +
-       '<p class="se-help">Shipped in the same package as this order, on top of its lines.</p>' +
-       booksEditor(d.extras.length ? d.extras : [], '', dis, d.extras.length > 0) + '</div>';
   body.innerHTML = h;
  }
  async function load() {
@@ -1394,6 +1458,7 @@ function togglePkgLines(btn) {
   load();
  }
  function close() {
+  sugHide();
   modal.hidden = true;
   if (changed) location.reload();
  }
@@ -1426,13 +1491,13 @@ function togglePkgLines(btn) {
    const rows = [...b.closest('.se-line').querySelectorAll('.se-books .book')];
    const books = rows.map(r => ({sku: r.querySelector('.isbn').value.trim(), qty: Number(r.querySelector('.qty').value || 1)}))
                      .filter(x => x.sku);
-   if (!books.length && b.dataset.line !== '') { msg(b, 'Enter at least one book, or use Delete.', false); return; }
+   if (!books.length) { msg(b, 'Enter at least one book, or use Delete.', false); return; }
    return saveLine(b, books);
   }
   if (act === 'reset-line') {
    // Only books set by hand (sku_manual) can be deleted; scans and giveaway books are kept
    // on the SKU Recording / Giveaway Pool pages.
-   if (!window.confirm('Delete the books set by hand for this ' + (b.dataset.line === '' ? 'order (extra books)' : 'line') + '?')) return;
+   if (!window.confirm('Delete the books set by hand for this line?')) return;
    return saveLine(b, []);
   }
   const row = b.closest('.se-row');

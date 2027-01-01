@@ -6,8 +6,8 @@ Every book of an order is kept in exactly one place, and an edit goes there:
     so pairing, display, export and inventory all keep one value.
   - Lottery lines (ZERO_LOTTERY / unspecified, no Seller SKU) -> giveaway_assignments,
     through the Giveaway Pool "Set" rule (pool book, short-stock warning, locked units).
-  - Everything else -> sku_manual. Rows of a line replace that line's books; rows with
-    line_item_id = '' are extra books added to the order.
+  - Everything else -> sku_manual. The rows of a line replace that line's books
+    (several rows = several books for that line).
 
 Order of precedence when shipping (Create package, Download OMS Excel) and on the page:
 manual > Auction Match > bundle contents / giveaway book > TikTok Seller SKU.
@@ -20,7 +20,7 @@ Table (created on the first save if missing):
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
         store_id SMALLINT UNSIGNED NOT NULL,
         order_id VARCHAR(64) NOT NULL,
-        line_item_id VARCHAR(64) NOT NULL DEFAULT '',   -- '' = extra book on the order
+        line_item_id VARCHAR(64) NOT NULL DEFAULT '',
         seller_sku VARCHAR(128) NOT NULL,
         quantity INT UNSIGNED NOT NULL DEFAULT 1,
         note VARCHAR(255) DEFAULT NULL,
@@ -39,8 +39,7 @@ from permissions.permissions import module_required, MODULE_TIKTOK_ORDERS
 
 bp = Blueprint('order_manual', __name__, url_prefix='/orders/manual')
 
-EXTRA = ''              # line_item_id of books added to the order (not replacing a line)
-MAX_BOOKS = 50          # books per line / per order extras
+MAX_BOOKS = 50          # books per line
 MAX_QTY = 999
 
 CREATE_SQL = """CREATE TABLE IF NOT EXISTS sku_manual (
@@ -102,7 +101,7 @@ def is_auction_link(li):
 
 
 def manual_rows(cur, order_keys):
-    """{(store_id, order_id): {line_item_id or '': [{'sku', 'qty', 'note', 'title'}]}}.
+    """{(store_id, order_id): {line_item_id: [{'sku', 'qty', 'note', 'title'}]}}.
     Empty when the sku_manual table does not exist yet."""
     keys = list(dict.fromkeys((int(s), str(o)) for s, o in order_keys if o))
     out = {}
@@ -123,7 +122,7 @@ def manual_rows(cur, order_keys):
             raise
         for r in rows:
             out.setdefault((r['store_id'], str(r['order_id'])), {}).setdefault(
-                str(r['line_item_id'] or EXTRA), []).append(
+                str(r['line_item_id'] or ''), []).append(
                 {'sku': r['seller_sku'], 'qty': int(r['quantity'] or 1), 'note': r['note'],
                  'title': r['book_title']})
     return out
@@ -280,11 +279,38 @@ def detail(store_id, order_id):
                            books=[{'sku': sku, 'title': titles.get(sku), 'qty': qty}] if sku else [])
             out.append(row)
         return jsonify(store_id=store_id, order_id=str(order_id), order_type=lines[0]['order_type'],
-                       editable=error is None, locked_reason=error, lines=out,
-                       extras=manual.get(EXTRA, []))
+                       editable=error is None, locked_reason=error, lines=out)
     finally:
         cur.close()
         conn.close()
+
+
+@bp.get('/books')
+def books():
+    """Book search for the Edit SKU inputs (same rule as Auction Match): a code (digits, or
+    letters + digits like a sticker barcode) matches the ISBN / code prefix, otherwise every
+    word must be in the title or author. Up to 20 rows."""
+    q = (request.args.get('q') or '').strip()[:100]
+    if len(q) < 2:
+        return jsonify(books=[])
+    conn = get_db()
+    cur = conn.cursor(dictionary=True)
+    try:
+        code = q.replace('-', '').replace(' ', '').upper()
+        if code.isdigit() or (code.isalnum() and any(c.isdigit() for c in code) and len(code) >= 6):
+            rows = _rows(cur, """SELECT isbn, book_title, book_author, book_format FROM book_sku
+                WHERE isbn LIKE %s ORDER BY isbn LIMIT 20""", (code + '%',))
+        else:
+            words = [w for w in q.split() if w][:6]
+            cond = ' AND '.join(["CONCAT_WS(' ', book_title, book_author) LIKE %s"] * len(words))
+            rows = _rows(cur, f"""SELECT isbn, book_title, book_author, book_format FROM book_sku
+                WHERE {cond}
+                ORDER BY (book_title LIKE %s) DESC, CHAR_LENGTH(book_title), book_title LIMIT 20""",
+                [f'%{w}%' for w in words] + [q + '%'])
+    finally:
+        cur.close()
+        conn.close()
+    return jsonify(books=rows)
 
 
 def _body():
@@ -301,13 +327,15 @@ def _body():
 
 @bp.post('/line')
 def save_line():
-    """Replace the manual books of one line (line_item_id) or the order's extra books ('').
+    """Replace the manual books of one line (line_item_id).
     An empty list removes the override: the line goes back to its normal source."""
     try:
         body, store_id, order_id = _body()
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    line_item_id = str(body.get('line_item_id') or EXTRA).strip()
+    line_item_id = str(body.get('line_item_id') or '').strip()
+    if not line_item_id:
+        return jsonify(error='line_item_id is required.'), 400
     note = (str(body.get('note') or '').strip() or None)
     if note and len(note) > 255:
         return jsonify(error='Note is longer than 255 characters.'), 400
@@ -335,9 +363,9 @@ def save_line():
         lines, error = _check_editable(cur, store_id, order_id)
         if error:
             return jsonify(error=error), 409 if lines else 404
-        if line_item_id != EXTRA and not any(str(li['line_item_id']) == line_item_id for li in lines):
+        if not any(str(li['line_item_id']) == line_item_id for li in lines):
             return jsonify(error='Line item not found in this order.'), 404
-        if line_item_id != EXTRA and books:     # deleting manual books is always allowed
+        if books:     # deleting manual books is always allowed
             line = next(li for li in lines if str(li['line_item_id']) == line_item_id)
             if giveaway.is_lottery_type(line['order_type']) and not (line['seller_sku'] or '').strip():
                 parts = _bundle_parts(cur, store_id, [line])

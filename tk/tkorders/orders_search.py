@@ -636,15 +636,14 @@ def page():
             for books in confirmed.values():
                 for b in books:
                     b['src'] = 'Confirmed in Auction Match'
-            # Books set with Edit SKU (sku_manual): line overrides first, then extra books.
+            # Books set with Edit SKU (sku_manual), line by line.
             manual = order_manual.manual_rows(cur, [(o['store_id'], o['order_id']) for o in orders])
             for o in orders:
                 key = (o['store_id'], str(o['order_id']))
                 by_line = manual.get(key, {})
                 o['confirmed'] = confirmed.get(key, []) + [
-                    dict(b, src='Set by hand (Edit SKU)' + (' · extra book' if lid == order_manual.EXTRA else ''),
-                         manual=True)
-                    for lid in sorted(by_line, key=lambda x: x == order_manual.EXTRA) for b in by_line[lid]]
+                    dict(b, src='Set by hand (Edit SKU)', manual=True)
+                    for books in by_line.values() for b in books]
             for item in item_rows:
                 item['components'] = components.get((item['store_id'], item['sku_id']), [])
                 item['gifts'] = [a['isbn'] for a in gifts.get(
@@ -914,7 +913,7 @@ def _package_page(cur, tracking_where, args, sort_dir, per_page, page_number, di
         r['conf'] = []
         for li in lines:
             if li.get('manual'):
-                src = 'Set by hand (Edit SKU)' + (' · extra book' if li.get('extra') else '')
+                src = 'Set by hand (Edit SKU)'
             elif li.get('auction'):
                 src = 'Confirmed in Auction Match' if li['seller_sku'] else 'Auction book not confirmed yet'
             else:
@@ -1148,7 +1147,6 @@ def _package_contents(cur, keys):
     Precedence per line: books set with Edit SKU (sku_manual) > books confirmed on
     Auction Match (the order's scans replace its AUCTION link line; not confirmed yet =
     empty Seller SKU, skipped) > bundle contents / giveaway book > TikTok Seller SKU.
-    Extra books of an order (Edit SKU) go with its first line in the package.
     """
     if not keys:
         return {}
@@ -1169,7 +1167,7 @@ def _package_contents(cur, keys):
     manual = order_manual.manual_rows(cur, order_keys)
     scans = order_manual.auction_scans(cur, {(li['store_id'], str(li['order_id'])) for li in lines
                                              if order_manual.is_auction_link(li)})
-    scans_used, extras_done = set(), set()
+    scans_used = set()
     out = {}
     for li in lines:
         okey = (li['store_id'], str(li['order_id']))
@@ -1202,11 +1200,6 @@ def _package_contents(cur, keys):
                         for u in range(1, qty + 1)]
         else:
             expanded = [li]
-        if by_line.get(order_manual.EXTRA) and okey not in extras_done:
-            extras_done.add(okey)
-            expanded = expanded + [dict(li, seller_sku=b['sku'], quantity=b['qty'], manual=True,
-                                        extra=True, book_title=b['title'])
-                                   for b in by_line[order_manual.EXTRA]]
         out.setdefault((li['store_id'], li['tracking_number']), []).extend(expanded)
     return out
 
