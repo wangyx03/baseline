@@ -395,9 +395,10 @@ def _filters(params, omit=None):
                      'AND (' + OMS_STATE_SQL + ') IN (' + ','.join(['%s'] * len(oms_states)) + '))')
         args.extend(oms_states)
     sku_rule = params.get('sku_rule', 'all')
-    # "Starts with 9 · 13 digits": an ISBN Seller SKU, or a giveaway (lottery) line whose
-    # book is already decided in giveaway_assignments (its ISBN is the Seller SKU used
-    # for OMS). Lottery lines still without a book count as "Does not match".
+    # "Starts with 9 · 13 digits": an ISBN Seller SKU, or an ISBN already decided for the
+    # order elsewhere: a giveaway book (giveaway_assignments), a scan confirmed on Auction
+    # Match (sku_recording.tk_order_id) or a book set with Edit SKU (sku_manual). These are
+    # the SKUs used for OMS. Orders whose books are not decided yet count as "Does not match".
     sku_match = ("(EXISTS (SELECT 1 FROM tkorders_items sku_filter "
                  "WHERE sku_filter.store_id=o.store_id "
                  "AND sku_filter.order_id=o.order_id "
@@ -405,7 +406,17 @@ def _filters(params, omit=None):
                  "OR EXISTS (SELECT 1 FROM giveaway_assignments sku_gift "
                  "WHERE sku_gift.store_id=o.store_id "
                  "AND sku_gift.order_id=o.order_id "
-                 "AND sku_gift.isbn REGEXP '^9[0-9]{12}$'))")
+                 "AND sku_gift.isbn REGEXP '^9[0-9]{12}$') "
+                 # IN (...) instead of a correlated EXISTS: MySQL ignored idx_sr_tk_order for
+                 # a per-order subquery on sku_recording (full scan per order); the IN list is
+                 # computed once.
+                 "OR (o.store_id, o.order_id) IN (SELECT sku_rec.store_id, sku_rec.tk_order_id "
+                 "FROM sku_recording sku_rec WHERE sku_rec.tk_order_id IS NOT NULL "
+                 "AND sku_rec.sku REGEXP '^9[0-9]{12}$') "
+                 "OR (o.store_id, o.order_id) IN (SELECT sku_man.store_id, sku_man.order_id "
+                 "FROM sku_manual sku_man WHERE sku_man.seller_sku REGEXP '^9[0-9]{12}$'))")
+    if 'sku_rule' not in omit and sku_rule in ('match', 'nonmatch'):
+        order_manual.ensure_table()
     if 'sku_rule' not in omit:
         if sku_rule == 'match':
             parts.append(sku_match)
